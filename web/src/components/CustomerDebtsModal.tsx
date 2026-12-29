@@ -111,8 +111,8 @@ export function CustomerDebtsModal({
 
   return (
     <ModalShell
-      title="دفتر الذمم والآجل (مثبّت بالدولار $)"
-      subtitle="يُحفظ الدين بالدولار ويُسدد بسعر صرف السوق يوم السداد أو بالدولار نقداً"
+      title="دفتر الذمم والآجل"
+      subtitle="يُعرض الرصيد وتذكير واتساب للعميل بالجنيه السوداني، ويُحفظ المعادل بالدولار داخلياً لحماية رأس المال"
       onClose={onClose}
       maxWidth="max-w-3xl"
     >
@@ -129,15 +129,17 @@ export function CustomerDebtsModal({
             <Wallet className="h-6 w-6" />
             <div>
               <p className="text-xs font-bold opacity-85">إجمالي الآجل المتبقي</p>
-              <p className="text-2xl font-extrabold">{fmtUsd(totalDebtUsd)}</p>
+              <p className="text-2xl font-extrabold">
+                {fmtNum(totalDebtUsd * exchangeRate)} ج.س
+              </p>
             </div>
           </div>
           <div className="text-left">
             <p className="text-xs font-bold">
-              المعادل اليوم ({fmtNum(exchangeRate)} ج.س/$)
+              حساب داخلي ({fmtNum(exchangeRate)} ج.س/$)
             </p>
-            <p className="text-base font-extrabold">
-              {fmtNum(totalDebtUsd * exchangeRate)} ج.س
+            <p className="font-latin text-base font-extrabold">
+              {fmtUsd(totalDebtUsd)}
             </p>
           </div>
         </div>
@@ -215,7 +217,7 @@ export function CustomerDebtsModal({
                         }}
                       >
                         {d.remainingUsd > 0.01
-                          ? fmtUsd(d.remainingUsd)
+                          ? `${fmtNum(d.remainingUsd * exchangeRate)} ج.س`
                           : "مُسدد"}
                       </span>
                     </div>
@@ -223,8 +225,8 @@ export function CustomerDebtsModal({
                       className="text-[11px]"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      {d.creditInvoiceCount} فواتير آجل • ≈{" "}
-                      {fmtNum(d.remainingUsd * exchangeRate)} ج.س
+                      {d.creditInvoiceCount} فواتير آجل • داخلياً:{" "}
+                      {fmtUsd(d.remainingUsd)}
                     </p>
                   </button>
                 );
@@ -250,11 +252,14 @@ export function CustomerDebtsModal({
                         className="text-xs font-semibold"
                         style={{ color: "var(--text-secondary)" }}
                       >
-                        إجمالي الآجل: {fmtUsd(active.totalCreditInvoicedUsd)} •
+                        إجمالي الآجل: {fmtNum(active.totalCreditInvoicedUsd * exchangeRate)} ج.س •
                         المتبقي:{" "}
                         <strong style={{ color: "var(--low-fg)" }}>
-                          {fmtUsd(active.remainingUsd)}
-                        </strong>
+                          {fmtNum(active.remainingUsd * exchangeRate)} ج.س
+                        </strong>{" "}
+                        <span className="font-latin text-[11px] opacity-80">
+                          (داخلياً: {fmtUsd(active.remainingUsd)})
+                        </span>
                       </p>
                     </div>
                     <button

@@ -99,9 +99,13 @@ data class CloudWorkspaceState(
 
     val cartItemCount: Int get() = cart.sumOf { it.qty }
     val cartSubtotalUsd: Double get() = cart.sumOf { it.product.effectiveSellUsd(exchangeRate) * it.qty }
-    val discountUsd: Double get() = discountText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+    val cartSubtotalSdg: Double get() = cartSubtotalUsd * exchangeRate
+    val discountSdg: Double get() = discountText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+    val discountUsd: Double get() = if (exchangeRate > 0.0) discountSdg / exchangeRate else 0.0
+    val cartNetTotalSdg: Double get() = (cartSubtotalSdg - discountSdg).coerceAtLeast(0.0)
     val cartNetTotalUsd: Double get() = (cartSubtotalUsd - discountUsd).coerceAtLeast(0.0)
-    val cartNetTotalSdg: Double get() = cartNetTotalUsd * exchangeRate
+    val cartTotalCostUsd: Double get() = cart.sumOf { it.product.effectiveCostUsd * it.qty }
+    val cartNetProfitUsd: Double get() = cartNetTotalUsd - cartTotalCostUsd
     val isProformaDraft: Boolean get() = selectedInvoiceType == InvoiceTypes.PROFORMA
 
     fun customerPhoneFor(name: String): String =
@@ -598,14 +602,16 @@ class CloudWorkspaceViewModel(
                 val prod = productMap[line.code] ?: return@mapNotNull null
                 CartItem(prod, line.qty)
             }
-            val discUsd = invoice.effectiveDiscountUsd
+            val safeRate = if (state.exchangeRate > 0.0) state.exchangeRate else 1.0
+            val discSdg = kotlin.math.round(invoice.effectiveDiscountUsd * safeRate)
+            val discText = if (discSdg <= 0.0) "0" else discSdg.toLong().toString()
             state.copy(
                 previousTab = AppTab.INVOICES,
                 selectedTab = AppTab.NEW_SALE,
                 selectedInvoiceType = asType,
                 selectedCustomer = invoice.customerName,
                 paymentMethod = invoice.paymentStatus,
-                discountText = if (discUsd % 1.0 == 0.0) discUsd.toInt().toString() else discUsd.toString(),
+                discountText = discText,
                 cart = cartItems
             )
         }
@@ -816,10 +822,11 @@ class CloudWorkspaceViewModel(
         }
         val type = state.selectedInvoiceType
         val invNo = nextInvoiceNo(type)
-        val paidUsd = if (state.paymentMethod == PaymentMethods.CREDIT) {
+        val safeRate = if (state.exchangeRate > 0.0) state.exchangeRate else 1.0
+        val paidSdg = if (state.paymentMethod == PaymentMethods.CREDIT) {
             state.initialPaidText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
         } else 0.0
-        val paidSdg = paidUsd * state.exchangeRate
+        val paidUsd = paidSdg / safeRate
         val custPhone = state.customerPhoneFor(state.selectedCustomer)
 
         viewModelScope.launch {

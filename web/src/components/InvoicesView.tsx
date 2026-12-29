@@ -95,13 +95,14 @@ export function InvoicesView({
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
   const brandName = companyName.trim() || "فاتورة";
-  const resolvedAccentHex = /^#[0-9a-fA-F]{6}$/.test(accentColorHex)
-    ? accentColorHex
+  // Unified brand color across both Proforma and Final invoices (only title/badge text & Bankak box differ)
+  const resolvedPrimaryHex = /^#[0-9a-fA-F]{6}$/.test(primaryColorHex)
+    ? primaryColorHex
     : "";
-  const proformaAccent = resolvedAccentHex || "var(--proforma-accent)";
-  const proformaTintBg = resolvedAccentHex
-    ? `${resolvedAccentHex}1A`
-    : "var(--proforma-bg)";
+  const proformaAccent = resolvedPrimaryHex || "var(--primary)";
+  const proformaTintBg = resolvedPrimaryHex
+    ? `${resolvedPrimaryHex}18`
+    : "var(--primary-container)";
 
   const counts: Record<string, number> = {
     [InvoiceFilters.ALL]: invoices.length,
@@ -274,11 +275,17 @@ export function InvoicesView({
                 color: "var(--text-primary)",
               }}
             >
-              {filtered.map((inv) => (
+              {filtered.map((inv) => {
+                const invShowUsd = inv.paymentStatus === PaymentMethods.CREDIT;
+                const invAmtLabel = invShowUsd
+                  ? fmtUsd(inv.netTotalUsd)
+                  : `${fmtNum(inv.netTotalUsd * (exchangeRate > 0 ? exchangeRate : inv.exchangeRateSnapshot))} ج.س`;
+                return (
                 <option key={inv.docId} value={inv.invoiceNo}>
-                  {inv.invoiceNo} • {inv.customerName} ({fmtUsd(inv.netTotalUsd)})
+                  {inv.invoiceNo} • {inv.customerName} ({invAmtLabel})
                 </option>
-              ))}
+                );
+              })}
             </select>
 
             <div className="hidden max-h-[70vh] flex-col gap-2 overflow-y-auto pl-1 lg:flex">
@@ -315,7 +322,9 @@ export function InvoicesView({
                     </p>
                     <div className="flex items-center justify-between text-xs font-bold">
                       <span style={{ color: "var(--primary)" }}>
-                        {fmtUsd(inv.netTotalUsd)}
+                        {inv.paymentStatus === PaymentMethods.CREDIT
+                          ? fmtUsd(inv.netTotalUsd)
+                          : `${fmtNum(inv.netTotalUsd * (exchangeRate > 0 ? exchangeRate : inv.exchangeRateSnapshot))} ج.س`}
                       </span>
                       <span style={{ color: "var(--text-secondary)" }}>
                         {inv.isProforma ? "مبدئية" : inv.paymentStatus}
@@ -329,30 +338,18 @@ export function InvoicesView({
 
           {selected && (
             <div className="flex flex-col gap-3 lg:col-span-8">
-              <div
-                className="expressive-card print-only-sheet flex flex-col gap-4 rounded-[28px] p-5 md:p-7"
-                style={
-                  selected.isProforma
-                    ? { borderColor: proformaAccent, borderWidth: "1.5px" }
-                    : undefined
-                }
-              >
+              <div className="expressive-card print-only-sheet flex flex-col gap-4 rounded-[28px] p-5 md:p-7">
                 <div className="flex items-center gap-3.5">
                   <A2LogoBadge
                     width={74}
                     height={54}
                     logoDataUrl={logoDataUrl}
                     companyName={brandName}
-                    borderColor={selected.isProforma ? proformaAccent : undefined}
                   />
                   <div className="flex flex-col gap-1">
                     <h2
                       className="text-base font-extrabold"
-                      style={{
-                        color: selected.isProforma
-                          ? proformaAccent
-                          : "var(--primary)",
-                      }}
+                      style={{ color: "var(--primary)" }}
                     >
                       {brandName}
                     </h2>
@@ -463,8 +460,11 @@ export function InvoicesView({
                       }}
                     >
                       <span>
-                        الرصيد الآجل المثبّت بالدولار:{" "}
-                        <strong>{fmtUsd(selected.remainingUsd)}</strong>
+                        الرصيد الآجل:{" "}
+                        <strong>{fmtUsd(selected.remainingUsd)}</strong>{" "}
+                        <span className="opacity-80">
+                          (المعادل اليوم: {fmtNum(selected.remainingUsd * (exchangeRate > 0 ? exchangeRate : selected.exchangeRateSnapshot))} ج.س)
+                        </span>
                       </span>
                       <button
                         type="button"
@@ -477,28 +477,25 @@ export function InvoicesView({
                     </div>
                   )}
 
+                {(() => {
+                  const rowRate = exchangeRate > 0 ? exchangeRate : selected.exchangeRateSnapshot;
+                  const showUsd = selected.paymentStatus === PaymentMethods.CREDIT;
+                  const curLabel = showUsd ? "$" : "ج.س";
+                  return (
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-sm">
                     <thead>
                       <tr
                         className="border-b text-xs"
-                        style={
-                          selected.isProforma
-                            ? {
-                                background: proformaTintBg,
-                                borderColor: proformaAccent,
-                                color: proformaAccent,
-                              }
-                            : {
-                                borderColor: "var(--border-subtle)",
-                                color: "var(--text-secondary)",
-                              }
-                        }
+                        style={{
+                          borderColor: "var(--border-subtle)",
+                          color: "var(--text-secondary)",
+                        }}
                       >
                         <th className="py-2 pr-2 text-right font-bold">الصنف</th>
                         <th className="py-2 text-center font-bold">الكمية</th>
-                        <th className="py-2 text-center font-bold">السعر ($)</th>
-                        <th className="py-2 pl-2 text-left font-bold">الإجمالي ($)</th>
+                        <th className="py-2 text-center font-bold">السعر ({curLabel})</th>
+                        <th className="py-2 pl-2 text-left font-bold">الإجمالي ({curLabel})</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -522,92 +519,95 @@ export function InvoicesView({
                           <td className="py-2.5 text-center font-bold">
                             {l.qty}
                           </td>
-                          <td className="py-2.5 text-center">
-                            {fmtUsd(l.unitSellUsd)}
+                          <td className={`py-2.5 text-center ${showUsd ? "font-latin" : ""}`}>
+                            {showUsd ? fmtUsd(l.unitSellUsd) : `${fmtNum(l.unitSellUsd * rowRate)} ج.س`}
                           </td>
-                          <td className="py-2.5 text-left font-extrabold">
-                            {fmtUsd(l.lineTotalUsd)}
+                          <td className={`py-2.5 text-left font-extrabold ${showUsd ? "font-latin" : ""}`}>
+                            {showUsd ? fmtUsd(l.lineTotalUsd) : `${fmtNum(l.lineTotalUsd * rowRate)} ج.س`}
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
+                  );
+                })()}
 
-                <div className="flex flex-col gap-2">
-                  <div className="flex justify-between text-sm">
-                    <span
-                      className="print-muted"
-                      style={{ color: "var(--text-secondary)" }}
-                    >
-                      الإجمالي قبل الخصم
-                    </span>
-                    <span className="font-bold">
-                      {fmtUsd(selected.subtotalUsd)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-sm">
-                    <span
-                      className="print-muted"
-                      style={{ color: "var(--text-secondary)" }}
-                    >
-                      الخصم
-                    </span>
-                    <span className="font-bold">
-                      {fmtUsd(selected.discountUsd)}
-                    </span>
-                  </div>
-                  <div
-                    className="print-surface flex flex-col gap-1 rounded-2xl border px-4 py-3.5"
-                    style={
-                      selected.isProforma
-                        ? {
-                            background: proformaTintBg,
-                            borderColor: proformaAccent,
-                            color: "var(--text-primary)",
-                          }
-                        : {
-                            background: "var(--primary-container)",
-                            borderColor: "transparent",
-                            color: "var(--on-primary-container)",
-                          }
-                    }
-                  >
-                    <div className="flex items-center justify-between">
+                {(() => {
+                  const rowRate = exchangeRate > 0 ? exchangeRate : selected.exchangeRateSnapshot;
+                  const showUsd = selected.paymentStatus === PaymentMethods.CREDIT;
+                  const isProfit = selected.netProfitUsd >= 0;
+                  return (
+                  <div className="flex flex-col gap-2">
+                    <div className="flex justify-between text-sm">
                       <span
-                        className="text-sm font-extrabold"
-                        style={
-                          selected.isProforma
-                            ? { color: proformaAccent }
-                            : undefined
-                        }
+                        className="print-muted"
+                        style={{ color: "var(--text-secondary)" }}
                       >
-                        {selected.isProforma
-                          ? "الإجمالي التقديري الصافي"
-                          : "إجمالي الفاتورة الصافي"}
+                        الإجمالي قبل الخصم
                       </span>
-                      <span className="text-xl font-extrabold">
-                        {fmtUsd(selected.netTotalUsd)}
+                      <span className={`font-bold ${showUsd ? "font-latin" : ""}`}>
+                        {showUsd ? fmtUsd(selected.subtotalUsd) : `${fmtNum(selected.subtotalUsd * rowRate)} ج.س`}
                       </span>
                     </div>
-                    <p className="text-left text-xs font-bold opacity-85">
-                      المعادل بسعر اليوم ({fmtNum(exchangeRate)} ج.س/$):{" "}
-                      {fmtNum(selected.netTotalUsd * exchangeRate)} ج.س
-                    </p>
+                    <div className="flex justify-between text-sm">
+                      <span
+                        className="print-muted"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        الخصم
+                      </span>
+                      <span className={`font-bold ${showUsd ? "font-latin" : ""}`}>
+                        {showUsd ? fmtUsd(selected.discountUsd) : `${fmtNum(selected.discountUsd * rowRate)} ج.س`}
+                      </span>
+                    </div>
+                    <div
+                      className="print-surface flex flex-col gap-1 rounded-2xl border px-4 py-3.5"
+                      style={{
+                        background: "var(--primary-container)",
+                        borderColor: "transparent",
+                        color: "var(--on-primary-container)",
+                      }}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-extrabold">
+                          {selected.isProforma
+                            ? "الإجمالي التقديري الصافي"
+                            : "الصافي النهائي"}
+                        </span>
+                        <span className={`text-xl font-extrabold ${showUsd ? "font-latin" : ""}`}>
+                          {showUsd ? fmtUsd(selected.netTotalUsd) : `${fmtNum(selected.netTotalUsd * rowRate)} ج.س`}
+                        </span>
+                      </div>
+                      {selected.isProforma && showUsd && (
+                        <p className="text-xs font-bold opacity-85">
+                          المعادل للتحويل الفوري اليوم ببنكك: {fmtNum(selected.netTotalUsd * rowRate)} ج.س
+                        </p>
+                      )}
+                    </div>
+                    <div
+                      className="no-print rounded-2xl p-3 text-xs"
+                      style={{
+                        background: isProfit ? "var(--in-bg)" : "var(--out-bg)",
+                        color: isProfit ? "var(--in-fg)" : "var(--out-fg)",
+                      }}
+                    >
+                      <p className="text-[11px] font-semibold opacity-80">
+                        حساب داخلي للشركة فقط (لا يظهر في الفاتورة أو PDF)
+                      </p>
+                      <p className="mt-0.5 font-semibold">
+                        الإجمالي بالدولار: {fmtUsd(selected.netTotalUsd)} • سعر الصرف المسجل:{" "}
+                        {fmtNum(selected.exchangeRateSnapshot)} ج.س
+                      </p>
+                      <p className="mt-0.5 text-sm font-extrabold">
+                        {selected.isProforma
+                          ? `${isProfit ? "ربح متوقع" : "خسارة متوقعة"} عند التأكيد: ${fmtUsd(selected.netProfitUsd)}`
+                          : `${isProfit ? "ربح الفاتورة" : "خسارة الفاتورة"}: ${fmtUsd(selected.netProfitUsd)}`}
+                      </p>
+                    </div>
                   </div>
-                  <p
-                    className="no-print text-xs font-bold"
-                    style={{
-                      color: selected.isProforma
-                        ? proformaAccent
-                        : "var(--in-fg)",
-                    }}
-                  >
-                    {selected.isProforma
-                      ? `الربح المتوقع عند التأكيد (داخلي): ${fmtUsd(selected.netProfitUsd)}`
-                      : `صافي ربح الفاتورة (داخلي): ${fmtUsd(selected.netProfitUsd)}`}
-                  </p>
-                </div>
+                  );
+                })()}
 
                 {/* STRICT RULE: Company Bankak payment box shown ONLY on PROFORMA invoices (hidden on FINAL print/PDF) */}
                 {selected.isProforma &&
@@ -662,6 +662,11 @@ export function InvoicesView({
                       {bankakAccountName.trim() && (
                         <p className="mt-1.5 text-xs font-bold">
                           باسم: {bankakAccountName.trim()}
+                        </p>
+                      )}
+                      {selected.paymentStatus === PaymentMethods.CREDIT && (
+                        <p className="mt-1.5 text-xs font-extrabold" style={{ color: proformaAccent }}>
+                          المبلغ المعادل للتحويل اليوم: {fmtNum(selected.netTotalUsd * (exchangeRate > 0 ? exchangeRate : selected.exchangeRateSnapshot))} ج.س
                         </p>
                       )}
                       <p className="mt-1 text-[11px] opacity-85">

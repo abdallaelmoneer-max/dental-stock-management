@@ -126,12 +126,12 @@ fun CustomerDebtsSheet(
             ) {
                 Column {
                     Text(
-                        text = "دفتر الذمم والآجل (بالدولار)",
+                        text = "دفتر الذمم والآجل",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "الإجمالي المستحق: ${fmtUsd(totalDebtUsd)} • ≈ ${fmtNum(totalDebtUsd * liveRate)} ج.س بسعر اليوم",
+                        text = "المستحق: ${fmtNum(totalDebtUsd * liveRate)} ج.س • داخلياً: ${fmtUsd(totalDebtUsd)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -225,7 +225,7 @@ fun CustomerDebtsSheet(
                                         color = if (summary.hasDebt) a2.lowStockBg else a2.inStockBg
                                     ) {
                                         Text(
-                                            text = if (summary.hasDebt) fmtUsd(summary.remainingUsd) else "خالص ✓",
+                                            text = if (summary.hasDebt) "${fmtNum(summary.remainingSdg(liveRate))} ج.س" else "خالص ✓",
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = if (summary.hasDebt) a2.lowStockFg else a2.inStockFg,
@@ -236,13 +236,13 @@ fun CustomerDebtsSheet(
 
                                 if (summary.hasDebt) {
                                     Text(
-                                        text = "المعادل اليوم ببنكك (${fmtNum(liveRate)}): ${fmtNum(summary.remainingSdg(liveRate))} ج.س • المسدد: ${fmtUsd(summary.totalPaidUsd)} من ${fmtUsd(summary.totalCreditUsd)}",
+                                        text = "المسدد: ${fmtNum(summary.totalPaidUsd * liveRate)} من ${fmtNum(summary.totalCreditUsd * liveRate)} ج.س • داخلياً: ${fmtUsd(summary.remainingUsd)} (بسعر ${fmtNum(liveRate)})",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 } else if (summary.totalCreditUsd > 0.0) {
                                     Text(
-                                        text = "إجمالي الآجل المسدد: ${fmtUsd(summary.totalCreditUsd)}",
+                                        text = "إجمالي الآجل المسدد: ${fmtNum(summary.totalCreditUsd * liveRate)} ج.س • داخلياً: ${fmtUsd(summary.totalCreditUsd)}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = a2.inStockFg
                                     )
@@ -420,7 +420,7 @@ private fun RecordPaymentDialog(
             Column {
                 Text("تسجيل دفعة سداد", fontWeight = FontWeight.Bold)
                 Text(
-                    "${customer.customerName} • المتبقي: ${fmtUsd(customer.remainingUsd)}",
+                    "${customer.customerName} • المتبقي: ${fmtNum(customer.remainingSdg(liveRate))} ج.س (داخلياً: ${fmtUsd(customer.remainingUsd)})",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -103,17 +103,27 @@ export function NewSaleView({
     () => new Map(cart.map((i) => [i.product.code, i.qty])),
     [cart]
   );
+  const safeRate = exchangeRate > 0 ? exchangeRate : 1;
   const subtotalUsd = cart.reduce(
-    (s, i) => s + getEffectiveSellUsd(i.product, exchangeRate) * i.qty,
+    (s, i) => s + getEffectiveSellUsd(i.product, safeRate) * i.qty,
     0
   );
-  const discountUsd = Math.max(0, Number.parseFloat(discountText) || 0);
+  const subtotalSdg = subtotalUsd * safeRate;
+  const discountSdg = Math.max(0, Number.parseFloat(discountText) || 0);
+  const discountUsd = discountSdg / safeRate;
+  const netTotalSdg = Math.max(0, subtotalSdg - discountSdg);
   const netTotalUsd = Math.max(0, subtotalUsd - discountUsd);
-  const paidUsd =
+  const paidSdg =
     paymentMethod === PaymentMethods.CREDIT
-      ? Math.min(netTotalUsd, Math.max(0, Number.parseFloat(initialPaidText) || 0))
+      ? Math.min(netTotalSdg, Math.max(0, Number.parseFloat(initialPaidText) || 0))
       : 0;
-  const remainingUsd = Math.max(0, netTotalUsd - paidUsd);
+  const remainingSdg = Math.max(0, netTotalSdg - paidSdg);
+  const totalCostUsd = cart.reduce(
+    (s, i) => s + (i.product.costUsd || 0) * i.qty,
+    0
+  );
+  const netProfitUsd = netTotalUsd - totalCostUsd;
+  const isProfit = netProfitUsd >= -0.005;
 
   return (
     <div className="mx-auto grid w-full max-w-7xl grid-cols-1 gap-4 p-4 pb-28 lg:grid-cols-12 lg:p-6 lg:pb-8">
@@ -254,13 +264,13 @@ export function NewSaleView({
                       className="text-base font-extrabold"
                       style={{ color: "var(--primary)" }}
                     >
-                      {fmtUsd(sellUsd)}
+                      {fmtNum(sellUsd * safeRate)} ج.س
                     </p>
                     <p
-                      className="text-[11px]"
+                      className="font-latin text-[11px]"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      ≈ {fmtNum(sellUsd * exchangeRate)} ج.س
+                      داخلي: {fmtUsd(sellUsd)}
                     </p>
                   </div>
 
@@ -326,7 +336,7 @@ export function NewSaleView({
         </div>
       </div>
 
-      {/* Checkout Dock (USD + Live SDG Equivalent + Bankak Ref) */}
+      {/* Checkout Dock (SDG Primary for Customers + Internal USD Profit/Loss) */}
       <div className="lg:col-span-5 xl:col-span-4">
         <div className="expressive-card flex flex-col gap-4 rounded-[28px] p-5 lg:sticky lg:top-24">
           <div className="flex items-center justify-between">
@@ -435,15 +445,15 @@ export function NewSaleView({
                 className="text-xs font-bold"
                 style={{ color: "var(--text-secondary)" }}
               >
-                مدفوع مقدماً ($)
+                مدفوع مقدماً (ج.س)
               </label>
               <input
                 type="number"
-                step="0.01"
+                step="1"
                 min={0}
                 value={initialPaidText}
                 onChange={(e) => onInitialPaidChange(e.target.value)}
-                className="font-latin min-h-[42px] w-32 rounded-2xl border px-3 text-left text-sm font-bold outline-none"
+                className="font-latin min-h-[42px] w-36 rounded-2xl border px-3 text-left text-sm font-bold outline-none"
                 style={{
                   background: "var(--bg-surface-low)",
                   borderColor: "var(--border-subtle)",
@@ -484,7 +494,7 @@ export function NewSaleView({
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-bold">{item.product.name}</p>
                       <p style={{ color: "var(--text-secondary)" }}>
-                        {item.qty} × {fmtUsd(u)} = {fmtUsd(item.qty * u)}
+                        {item.qty} × {fmtNum(u * safeRate)} = {fmtNum(item.qty * u * safeRate)} ج.س
                       </p>
                     </div>
                     <button
@@ -507,15 +517,15 @@ export function NewSaleView({
               className="text-xs font-bold"
               style={{ color: "var(--text-secondary)" }}
             >
-              الخصم (دولار $)
+              الخصم (ج.س)
             </label>
             <input
               type="number"
-              step="0.01"
+              step="1"
               min={0}
               value={discountText}
               onChange={(e) => onDiscountChange(e.target.value)}
-              className="font-latin min-h-[42px] w-32 rounded-2xl border px-3 text-left text-sm font-bold outline-none"
+              className="font-latin min-h-[42px] w-36 rounded-2xl border px-3 text-left text-sm font-bold outline-none"
               style={{
                 background: "var(--bg-surface-low)",
                 borderColor: "var(--border-subtle)",
@@ -533,25 +543,58 @@ export function NewSaleView({
           >
             <div className="flex justify-between text-xs font-semibold opacity-85">
               <span>الإجمالي قبل الخصم</span>
-              <span>{fmtUsd(subtotalUsd)}</span>
+              <span>{fmtNum(subtotalSdg)} ج.س</span>
             </div>
+            {discountSdg > 0 && (
+              <div className="mt-1 flex justify-between text-xs font-semibold opacity-85">
+                <span>الخصم</span>
+                <span>- {fmtNum(discountSdg)} ج.س</span>
+              </div>
+            )}
             <div className="mt-1.5 flex items-baseline justify-between">
               <span className="text-sm font-bold">
                 {isProforma ? "الإجمالي التقديري" : "الصافي النهائي"}
               </span>
               <span className="text-xl font-extrabold">
-                {fmtUsd(netTotalUsd)}
+                {fmtNum(netTotalSdg)} ج.س
               </span>
             </div>
-            <p className="mt-1 text-left text-xs font-bold opacity-85">
-              ≈ {fmtNum(netTotalUsd * exchangeRate)} ج.س (بسعر{" "}
-              {fmtNum(exchangeRate)})
-            </p>
-            {paymentMethod === PaymentMethods.CREDIT && paidUsd > 0 && (
+            {paymentMethod === PaymentMethods.CREDIT && paidSdg > 0 && (
               <p className="mt-1 text-xs font-extrabold">
-                المتبقي آجل: {fmtUsd(remainingUsd)}
+                المتبقي آجل: {fmtNum(remainingSdg)} ج.س
               </p>
             )}
+          </div>
+
+          {/* Internal-only USD Profit / Loss readout (never printed on invoices/PDF/WhatsApp) */}
+          <div
+            className="rounded-2xl border px-3.5 py-2.5 text-xs"
+            style={{
+              background: isProfit ? "var(--in-bg)" : "var(--out-bg)",
+              borderColor: isProfit
+                ? "color-mix(in srgb, var(--in-fg) 25%, transparent)"
+                : "color-mix(in srgb, var(--out-fg) 25%, transparent)",
+              color: isProfit ? "var(--in-fg)" : "var(--out-fg)",
+            }}
+          >
+            <div className="flex items-center justify-between gap-2 font-bold">
+              <span>حساب داخلي للشركة فقط</span>
+              <span className="font-latin text-[11px] opacity-80">
+                سعر الصرف: {fmtNum(safeRate)} ج.س/$
+              </span>
+            </div>
+            <div className="mt-1.5 flex items-center justify-between gap-2 font-latin">
+              <span className="text-[11px] font-semibold opacity-90">
+                التكلفة: {fmtUsd(totalCostUsd)} • البيع: {fmtUsd(netTotalUsd)}
+              </span>
+              <span className="text-sm font-extrabold">
+                {isProfit ? "+" : "-"}
+                {fmtUsd(Math.abs(netProfitUsd))}{" "}
+                <span className="font-sans text-[11px]">
+                  ({isProfit ? "ربح" : "خسارة"})
+                </span>
+              </span>
+            </div>
           </div>
 
           <button

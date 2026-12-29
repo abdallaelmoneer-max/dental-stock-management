@@ -77,40 +77,60 @@ object WhatsAppHelper {
         liveRate: Double
     ): String {
         val brand = companyName.trim().ifBlank { "DentStock" }
-        val header = if (inv.isProforma) "فاتورة مبدئية (عرض سعر)" else "فاتورة مبيعات"
+        val isProforma = inv.isProforma
+        val isCredit = inv.paymentStatus == PaymentMethods.CREDIT
+        val showUsd = isCredit
+        val header = if (isProforma) "فاتورة مبدئية (عرض سعر)" else "فاتورة مبيعات"
         val effectiveRate = if (liveRate > 0.0) liveRate else inv.exchangeRateSnapshot
-        val totalUsd = inv.effectiveNetTotalUsd
-        val totalSdgAtLive = totalUsd * effectiveRate
+        val subtotalSdg = inv.effectiveSubtotalUsd * effectiveRate
+        val discountSdg = inv.effectiveDiscountUsd * effectiveRate
+        val totalSdg = inv.effectiveNetTotalUsd * effectiveRate
         return buildString {
             appendLine("*$brand*")
             appendLine("$header: ${inv.invoiceNo}")
             appendLine("التاريخ: ${inv.date}")
             appendLine("العميل: ${inv.customerName}")
-            appendLine("${if (inv.isProforma) "الدفع المقترح" else "طريقة الدفع"}: ${inv.paymentStatus}")
+            appendLine("${if (isProforma) "الدفع المقترح" else "طريقة الدفع"}: ${inv.paymentStatus}")
             if (inv.bankakRef.isNotBlank()) {
                 appendLine("رقم عملية بنكك: ${inv.bankakRef}")
             }
             appendLine("━━━━━━━━━━━━━━")
             inv.lines.forEachIndexed { idx, line ->
                 val uUsd = line.resolvedUnitSellUsd(inv.exchangeRateSnapshot)
-                appendLine("${idx + 1}. ${line.name} ×${line.qty} = ${fmtUsd(uUsd * line.qty)}")
+                val lineText = if (showUsd) {
+                    fmtUsd(uUsd * line.qty)
+                } else {
+                    "${fmtNum(uUsd * line.qty * effectiveRate)} ج.س"
+                }
+                appendLine("${idx + 1}. ${line.name} ×${line.qty} = $lineText")
             }
             appendLine("━━━━━━━━━━━━━━")
-            if (inv.effectiveDiscountUsd > 0.0) {
-                appendLine("الإجمالي قبل الخصم: ${fmtUsd(inv.effectiveSubtotalUsd)}")
-                appendLine("الخصم: ${fmtUsd(inv.effectiveDiscountUsd)}")
+            if (showUsd) {
+                if (inv.effectiveDiscountUsd > 0.0) {
+                    appendLine("الإجمالي قبل الخصم: ${fmtUsd(inv.effectiveSubtotalUsd)}")
+                    appendLine("الخصم: ${fmtUsd(inv.effectiveDiscountUsd)}")
+                }
+                appendLine("*الصافي النهائي: ${fmtUsd(inv.effectiveNetTotalUsd)}*")
+                if (isProforma) {
+                    appendLine("المعادل للتحويل الفوري اليوم عبر بنكك: ${fmtNum(totalSdg)} ج.س")
+                }
+                if (isCredit && inv.remainingUsd > 0.01) {
+                    appendLine("المدفوع: ${fmtUsd(inv.paidAmountUsd)}")
+                    appendLine("المتبقي آجل: *${fmtUsd(inv.remainingUsd)}*")
+                }
+            } else {
+                if (discountSdg > 0.0) {
+                    appendLine("الإجمالي قبل الخصم: ${fmtNum(subtotalSdg)} ج.س")
+                    appendLine("الخصم: ${fmtNum(discountSdg)} ج.س")
+                }
+                appendLine("*الصافي النهائي: ${fmtNum(totalSdg)} ج.س*")
             }
-            appendLine("*الصافي بالدولار: ${fmtUsd(totalUsd)}*")
-            appendLine("المعادل بسعر اليوم (${fmtNum(effectiveRate)}): *${fmtNum(totalSdgAtLive)} ج.س*")
-            if (inv.paymentStatus == PaymentMethods.CREDIT && inv.remainingUsd > 0.01) {
-                appendLine("المدفوع: ${fmtUsd(inv.paidAmountUsd)}")
-                appendLine("المتبقي آجل (مثبت بالدولار): *${fmtUsd(inv.remainingUsd)}*")
-                appendLine("المتبقي بنكك اليوم: *${fmtNum(inv.remainingUsd * effectiveRate)} ج.س*")
-            }
-            if (inv.isProforma) {
-                appendLine("ملاحظة: عرض سعر مبدئي يخضع لتحديث سعر الصرف عند الاعتماد.")
-            } else if (inv.paymentStatus == PaymentMethods.CREDIT) {
-                appendLine("ملاحظة: الذمة مثبتة بالدولار وتُسوّى بسعر الصرف يوم السداد.")
+            if (isProforma && isCredit) {
+                appendLine("ملاحظة: هذه فاتورة مبدئية (عرض سعر) بنظام الآجل ومُسعّرة بالدولار وتُسوّى بسعر الصرف يوم السداد.")
+            } else if (isProforma) {
+                appendLine("ملاحظة: هذه فاتورة مبدئية (عرض سعر) للعلم والتسعير فقط ولم يُخصم من المخزون بعد.")
+            } else if (isCredit) {
+                appendLine("ملاحظة: الرصيد المتبقي مسجل كذمة آجلة بالدولار وتُسوّى بسعر الصرف يوم السداد.")
             }
             append("شكراً لتعاملكم معنا — $brand")
         }
@@ -122,18 +142,19 @@ object WhatsAppHelper {
         liveRate: Double
     ): String {
         val brand = companyName.trim().ifBlank { "DentStock" }
-        val equivalentSdg = summary.remainingSdg(liveRate)
+        val totalCreditSdg = summary.totalCreditUsd * liveRate
+        val totalPaidSdg = summary.totalPaidUsd * liveRate
+        val remainingSdg = summary.remainingSdg(liveRate)
         return buildString {
             appendLine("السلام عليكم د./ ${summary.customerName}،")
             appendLine("تحية طيبة من *$brand* 🦷")
             appendLine()
-            appendLine("تذكير لطيف بكشف الحساب الآجل المثبّت بالدولار:")
-            appendLine("• إجمالي الآجل: ${fmtUsd(summary.totalCreditUsd)}")
-            appendLine("• إجمالي المسدد: ${fmtUsd(summary.totalPaidUsd)}")
-            appendLine("• *الرصيد المتبقي: ${fmtUsd(summary.remainingUsd)}*")
-            appendLine("• *المعادل اليوم ببنكك (${fmtNum(liveRate)}): ${fmtNum(equivalentSdg)} ج.س*")
+            appendLine("تذكير لطيف بكشف الحساب الآجل:")
+            appendLine("• إجمالي الآجل: ${fmtNum(totalCreditSdg)} ج.س")
+            appendLine("• إجمالي المسدد: ${fmtNum(totalPaidSdg)} ج.س")
+            appendLine("• *الرصيد المتبقي: ${fmtNum(remainingSdg)} ج.س*")
             appendLine()
-            appendLine("يمكنكم التحويل عبر تطبيق *بنكك* وإرسال إشعار التحويل، أو السداد نقداً بالدولار.")
+            appendLine("يمكنكم التحويل عبر تطبيق *بنكك* وإرسال إشعار التحويل.")
             append("شاكرين تعاونكم المستمر — $brand")
         }
     }

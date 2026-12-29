@@ -87,19 +87,11 @@ export function InvoiceTypePill({ invoiceType }: { invoiceType: string }) {
   const isProforma = invoiceType === "PROFORMA";
   return (
     <span
-      style={
-        isProforma
-          ? {
-              background: "var(--proforma-bg)",
-              color: "var(--proforma-fg)",
-              borderColor: "var(--proforma-accent)",
-            }
-          : {
-              background: "var(--primary-container)",
-              color: "var(--on-primary-container)",
-              borderColor: "transparent",
-            }
-      }
+      style={{
+        background: "var(--primary-container)",
+        color: "var(--on-primary-container)",
+        borderColor: isProforma ? "var(--primary)" : "transparent",
+      }}
       className="inline-flex w-fit items-center rounded-full border px-3 py-0.5 text-xs font-extrabold"
     >
       {isProforma ? "فاتورة مبدئية (عرض سعر)" : "فاتورة مبيعات نهائية"}

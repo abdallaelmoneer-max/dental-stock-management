@@ -270,10 +270,16 @@ fun InvoicesScreen(
                         onDismissRequest = { expanded = false }
                     ) {
                         filteredInvoices.forEach { inv ->
+                            val invShowUsd = inv.paymentStatus == PaymentMethods.CREDIT
+                            val invTotalLabel = if (invShowUsd) {
+                                com.example.data.fmtUsd(inv.effectiveNetTotalUsd)
+                            } else {
+                                "${fmtNum(inv.liveTotalSdg(if (liveRate > 0.0) liveRate else inv.exchangeRateSnapshot))} ج.س"
+                            }
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        "${inv.invoiceNo} • ${if (inv.isProforma) "مبدئية" else "نهائية"} — ${inv.customerName} (${com.example.data.fmtUsd(inv.effectiveNetTotalUsd)})"
+                                        "${inv.invoiceNo} • ${if (inv.isProforma) "مبدئية" else "نهائية"} — ${inv.customerName} ($invTotalLabel)"
                                     )
                                 },
                                 onClick = {
@@ -306,19 +312,17 @@ fun InvoicesScreen(
 
                 selectedInvoice?.let { inv ->
                     val isProforma = inv.isProforma
+                    val isCredit = inv.paymentStatus == PaymentMethods.CREDIT
+                    val showUsd = isCredit
 
-                    // Expressive Branded Receipt Card (SDG only — no EGP equivalent)
+                    // Expressive Branded Receipt Card (Unified brand color; USD strictly on Credit, SDG on Cash/Bankak including Proforma)
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(28.dp),
                         color = expressiveCardColor(),
                         tonalElevation = if (a2.isDark) 2.dp else 1.dp,
                         shadowElevation = if (a2.isDark) 0.dp else 3.dp,
-                        border = if (isProforma) {
-                            BorderStroke(1.5.dp, a2.proformaAccent.copy(alpha = 0.65f))
-                        } else {
-                            expressiveCardBorder()
-                        }
+                        border = expressiveCardBorder()
                     ) {
                         Column(
                             modifier = Modifier.padding(18.dp),
@@ -345,7 +349,7 @@ fun InvoicesScreen(
                                         text = resolvedCompanyName,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = if (isProforma) a2.proformaAccent else MaterialTheme.colorScheme.primary,
+                                        color = MaterialTheme.colorScheme.primary,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -399,8 +403,8 @@ fun InvoicesScreen(
                             } else if (isProforma) {
                                 Surface(
                                     shape = RoundedCornerShape(18.dp),
-                                    color = a2.proformaBg,
-                                    border = BorderStroke(1.dp, a2.proformaAccent.copy(alpha = 0.36f)),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
@@ -411,13 +415,17 @@ fun InvoicesScreen(
                                         Icon(
                                             imageVector = Icons.Default.Info,
                                             contentDescription = null,
-                                            tint = a2.proformaAccent,
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Text(
-                                            text = "فاتورة مبدئية (عرض سعر) — لا تخصم من المخزون حتى يتم تحويلها لفاتورة مبيعات نهائية.",
+                                            text = if (isCredit) {
+                                                "فاتورة مبدئية (عرض سعر) بنظام الآجل مُسعّرة بالدولار — لا تخصم من المخزون، وتُسوّى بسعر الصرف يوم السداد."
+                                            } else {
+                                                "فاتورة مبدئية (عرض سعر) — لا تخصم من المخزون، ويرجى التحويل لتأكيد الطلب وإصدار الفاتورة النهائية."
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = a2.proformaFg,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                                             fontWeight = FontWeight.Medium
                                         )
                                     }
@@ -520,14 +528,17 @@ fun InvoicesScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = "الإجمالي ($)",
+                                        text = if (showUsd) "الإجمالي ($)" else "الإجمالي (ج.س)",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                val displayRate = if (liveRate > 0.0) liveRate else inv.exchangeRateSnapshot
                                 inv.lines.forEachIndexed { idx, line ->
                                     val unitUsd = line.resolvedUnitSellUsd(inv.exchangeRateSnapshot)
+                                    val unitLabel = if (showUsd) com.example.data.fmtUsd(unitUsd) else "${fmtNum(unitUsd * displayRate)} ج.س"
+                                    val lineTotLabel = if (showUsd) com.example.data.fmtUsd(unitUsd * line.qty) else "${fmtNum(unitUsd * line.qty * displayRate)} ج.س"
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -544,13 +555,13 @@ fun InvoicesScreen(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = "${line.code} • ${line.qty} × ${com.example.data.fmtUsd(unitUsd)}",
+                                                text = "${line.code} • ${line.qty} × $unitLabel",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                         Text(
-                                            text = com.example.data.fmtUsd(unitUsd * line.qty),
+                                            text = lineTotLabel,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -560,21 +571,21 @@ fun InvoicesScreen(
 
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+                            val displayRate = if (liveRate > 0.0) liveRate else inv.exchangeRateSnapshot
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 InvoiceTotalRow(
                                     label = "الإجمالي قبل الخصم",
-                                    value = com.example.data.fmtUsd(inv.effectiveSubtotalUsd)
+                                    value = if (showUsd) com.example.data.fmtUsd(inv.effectiveSubtotalUsd) else "${fmtNum(inv.effectiveSubtotalUsd * displayRate)} ج.س"
                                 )
                                 InvoiceTotalRow(
                                     label = "الخصم",
-                                    value = com.example.data.fmtUsd(inv.effectiveDiscountUsd)
+                                    value = if (showUsd) com.example.data.fmtUsd(inv.effectiveDiscountUsd) else "${fmtNum(inv.effectiveDiscountUsd * displayRate)} ج.س"
                                 )
-                                val netCardBg = if (isProforma) a2.proformaBg else MaterialTheme.colorScheme.primaryContainer
-                                val netCardFg = if (isProforma) a2.proformaFg else MaterialTheme.colorScheme.onPrimaryContainer
+                                val netCardBg = MaterialTheme.colorScheme.primaryContainer
+                                val netCardFg = MaterialTheme.colorScheme.onPrimaryContainer
                                 Surface(
                                     shape = RoundedCornerShape(20.dp),
-                                    color = netCardBg,
-                                    border = if (isProforma) BorderStroke(1.2.dp, a2.proformaAccent.copy(alpha = 0.55f)) else null
+                                    color = netCardBg
                                 ) {
                                     Column(
                                         modifier = Modifier
@@ -588,26 +599,29 @@ fun InvoicesScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                text = if (isProforma) "الإجمالي التقديري الصافي" else "الصافي بالدولار",
+                                                text = if (isProforma) "الإجمالي التقديري الصافي" else "الصافي النهائي",
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = netCardFg
                                             )
                                             Text(
-                                                text = com.example.data.fmtUsd(inv.effectiveNetTotalUsd),
+                                                text = if (showUsd) com.example.data.fmtUsd(inv.effectiveNetTotalUsd) else "${fmtNum(inv.liveTotalSdg(displayRate))} ج.س",
                                                 style = MaterialTheme.typography.titleLarge,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 color = netCardFg
                                             )
                                         }
-                                        Text(
-                                            text = "المعادل بسعر اليوم (${fmtNum(liveRate)}): ${fmtNum(inv.liveTotalSdg(liveRate))} ج.س",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = netCardFg.copy(alpha = 0.85f)
-                                        )
+                                        if (isProforma && showUsd) {
+                                            Text(
+                                                text = "المعادل للتحويل الفوري اليوم ببنكك: ${fmtNum(inv.liveTotalSdg(displayRate))} ج.س",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = netCardFg.copy(alpha = 0.85f)
+                                            )
+                                        }
                                     }
                                 }
-                                if (inv.paymentStatus == PaymentMethods.CREDIT && inv.isFinal) {
+                                if (isCredit && inv.isFinal) {
                                     Surface(
                                         shape = RoundedCornerShape(16.dp),
                                         color = a2.lowStockBg
@@ -627,7 +641,7 @@ fun InvoicesScreen(
                                                     color = a2.lowStockFg
                                                 )
                                                 Text(
-                                                    text = "يعادل اليوم: ${fmtNum(inv.liveRemainingSdg(liveRate))} ج.س",
+                                                    text = "المعادل اليوم: ${fmtNum(inv.liveRemainingSdg(displayRate))} ج.س",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = a2.lowStockFg.copy(alpha = 0.85f)
                                                 )
@@ -639,16 +653,38 @@ fun InvoicesScreen(
                                     }
                                 }
                                 if (isCeo && inv.showFinancials) {
-                                    Text(
-                                        text = if (!isProforma) {
-                                            "صافي الربح (داخلي): ${com.example.data.fmtUsd(inv.netProfitUsd)} (${fmtNum(inv.netProfitSdg)} ج.س)"
-                                        } else {
-                                            "الربح المتوقع عند التأكيد: ${com.example.data.fmtUsd(inv.netProfitUsd)}"
-                                        },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (!isProforma) a2.inStockFg else a2.proformaAccent
-                                    )
+                                    val isProfit = inv.netProfitUsd >= 0.0
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (isProfit) a2.inStockBg else a2.outOfStockBg,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = "حساب داخلي للشركة فقط (لا يظهر في الفاتورة)",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = (if (isProfit) a2.inStockFg else a2.outOfStockFg).copy(alpha = 0.85f)
+                                            )
+                                            Text(
+                                                text = "الإجمالي بالدولار: ${com.example.data.fmtUsd(inv.effectiveNetTotalUsd)} • سعر الصرف: ${fmtNum(inv.exchangeRateSnapshot)} ج.س",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (isProfit) a2.inStockFg else a2.outOfStockFg
+                                            )
+                                            Text(
+                                                text = if (!isProforma) {
+                                                    "${if (isProfit) "ربح الفاتورة" else "خسارة الفاتورة"}: ${com.example.data.fmtUsd(inv.netProfitUsd)}"
+                                                } else {
+                                                    "${if (isProfit) "ربح متوقع" else "خسارة متوقعة"} عند التأكيد: ${com.example.data.fmtUsd(inv.netProfitUsd)}"
+                                                },
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (isProfit) a2.inStockFg else a2.outOfStockFg
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -798,12 +834,13 @@ fun InvoicesScreen(
                                 }
                             }
 
-                            // Show company Bankak payment details strictly on Proforma invoices preview using brand accent color
+                            // Show company Bankak payment details strictly on Proforma invoices preview using brand primary color
                             if (inv.isProforma && (bankakAccountNumber.isNotBlank() || bankakAccountName.isNotBlank())) {
+                                val bRate = if (liveRate > 0.0) liveRate else inv.exchangeRateSnapshot
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
-                                    color = a2.proformaBg.copy(alpha = 0.65f),
-                                    border = BorderStroke(1.4.dp, a2.proformaAccent.copy(alpha = 0.65f)),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                    border = BorderStroke(1.4.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("proforma_bankak_account_card")
@@ -819,14 +856,14 @@ fun InvoicesScreen(
                                             Icon(
                                                 imageVector = Icons.Default.AccountBalance,
                                                 contentDescription = "بيانات السداد عبر بنكك",
-                                                tint = a2.proformaAccent,
+                                                tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Text(
                                                 text = "بيانات السداد عبر بنكك (تظهر في المبدئية فقط)",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                color = a2.proformaAccent,
+                                                color = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.weight(1f)
                                             )
                                             if (bankakAccountNumber.isNotBlank()) {
@@ -860,6 +897,14 @@ fun InvoicesScreen(
                                                 style = MaterialTheme.typography.bodySmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (showUsd) {
+                                            Text(
+                                                text = "المبلغ المعادل للتحويل اليوم: ${fmtNum(inv.liveTotalSdg(bRate))} ج.س",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = MaterialTheme.colorScheme.primary
                                             )
                                         }
                                         Text(

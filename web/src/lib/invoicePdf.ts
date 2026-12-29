@@ -44,14 +44,15 @@ function resolveCompanySlug(name: string): string {
 function buildInvoiceDomNode(opts: InvoicePdfOptions): HTMLDivElement {
   const { inv, liveRate } = opts;
   const isProforma = inv.isProforma;
+  const isCredit = inv.paymentStatus === PaymentMethods.CREDIT;
+  const showUsd = isCredit;
+  const currencyLabel = showUsd ? "$" : "ج.س";
   const safeCompany = opts.companyName.trim() || "فاتورة";
   const primaryHex = /^#[0-9a-fA-F]{6}$/.test(opts.primaryColorHex || "")
     ? opts.primaryColorHex!
     : "#0C4C5E";
-  const accentHex = /^#[0-9a-fA-F]{6}$/.test(opts.accentColorHex || "")
-    ? opts.accentColorHex!
-    : "#008B74";
-  const activeHex = isProforma ? accentHex : primaryHex;
+  // Unified brand color across both Proforma and Final invoices (only title/badge text & Bankak box differ)
+  const activeHex = primaryHex;
   const softActive = mixWithWhite(activeHex, 0.87);
   const rate = liveRate > 0 ? liveRate : inv.exchangeRateSnapshot;
 
@@ -74,15 +75,20 @@ function buildInvoiceDomNode(opts: InvoicePdfOptions): HTMLDivElement {
     ? `<img src="${validLogo}" alt="${escapeHtml(safeCompany)}" style="height:68px;max-width:112px;object-fit:contain;border-radius:10px;border:1.5px solid ${activeHex};padding:4px;background:#fff;margin-left:14px;" />`
     : `<div style="background:${activeHex};color:#fff;font-weight:900;font-size:22px;padding:14px 18px;border-radius:12px;margin-left:14px;border:2px solid ${activeHex};">${escapeHtml(initials)}</div>`;
 
-  const noticeHtml = isProforma
-    ? `<div style="background:${softActive};border:1.2px solid ${activeHex};color:#0B1C2C;padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:12px;">
-        <b>ملاحظة:</b> هذه فاتورة مبدئية (عرض سعر بالدولار) للعلم والتسعير فقط، وتُسوّى بسعر الصرف عند الاعتماد.
-      </div>`
-    : inv.paymentStatus === PaymentMethods.CREDIT
-      ? `<div style="background:#FFF4E0;border:1.2px solid #C87B12;color:#0B1C2C;padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:12px;">
-          <b>تنبيه الآجل:</b> قيمة هذه الفاتورة مثبتة بالدولار الأمريكي (USD)، وتُسوّى بسعر الصرف يوم السداد.
+  const noticeHtml =
+    isProforma && isCredit
+      ? `<div style="background:${softActive};border:1.2px solid ${activeHex};color:#0B1C2C;padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:12px;">
+          <b>ملاحظة:</b> هذه فاتورة مبدئية (عرض سعر) بنظام الآجل ومُسعّرة بالدولار وتُسوّى بسعر الصرف يوم السداد، ولم يُخصم من المخزون بعد.
         </div>`
-      : "";
+      : isProforma
+        ? `<div style="background:${softActive};border:1.2px solid ${activeHex};color:#0B1C2C;padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:12px;">
+            <b>ملاحظة:</b> هذه فاتورة مبدئية (عرض سعر) للعلم والتسعير فقط ولم يُخصم من المخزون بعد. يرجى التحويل لتأكيد الطلب وإصدار الفاتورة النهائية.
+          </div>`
+        : isCredit
+          ? `<div style="background:#FFF4E0;border:1.2px solid #C87B12;color:#0B1C2C;padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:12px;">
+              <b>تنبيه الآجل:</b> قيمة هذه الفاتورة مسجلة كذمة آجلة بالدولار، وتُسوّى بسعر الصرف يوم السداد.
+            </div>`
+          : "";
 
   const rowsHtml = inv.lines
     .map(
@@ -92,25 +98,21 @@ function buildInvoiceDomNode(opts: InvoicePdfOptions): HTMLDivElement {
         <td style="border:1px solid #CAD8E4;padding:9px 8px;text-align:right;direction:ltr;">${escapeHtml(l.code)}</td>
         <td style="border:1px solid #CAD8E4;padding:9px 8px;text-align:right;font-weight:700;">${escapeHtml(l.name)}</td>
         <td style="border:1px solid #CAD8E4;padding:9px 8px;text-align:center;font-weight:700;">${l.qty}</td>
-        <td style="border:1px solid #CAD8E4;padding:9px 8px;text-align:left;direction:ltr;">${fmtUsd(l.unitSellUsd)}</td>
-        <td style="border:1px solid #CAD8E4;padding:9px 8px;text-align:left;direction:ltr;font-weight:700;">${fmtUsd(l.lineTotalUsd)}</td>
+        <td style="border:1px solid #CAD8E4;padding:9px 8px;text-align:left;direction:${showUsd ? "ltr" : "rtl"};">${showUsd ? fmtUsd(l.unitSellUsd) : `${fmtNum(l.unitSellUsd * rate)} ج.س`}</td>
+        <td style="border:1px solid #CAD8E4;padding:9px 8px;text-align:left;font-weight:700;direction:${showUsd ? "ltr" : "rtl"};">${showUsd ? fmtUsd(l.lineTotalUsd) : `${fmtNum(l.lineTotalUsd * rate)} ج.س`}</td>
       </tr>`
     )
     .join("");
 
   const creditRows =
-    inv.paymentStatus === PaymentMethods.CREDIT && inv.remainingUsd > 0.01
+    isCredit && inv.remainingUsd > 0.01
       ? `<tr>
           <td style="border:1px solid #CAD8E4;padding:8px 10px;">المدفوع مقدماً ($)</td>
           <td style="border:1px solid #CAD8E4;padding:8px 10px;text-align:left;direction:ltr;">${fmtUsd(inv.paidAmountUsd)}</td>
         </tr>
         <tr>
-          <td style="border:1px solid #CAD8E4;padding:8px 10px;font-weight:800;">المتبقي آجل (مثبّت بالدولار)</td>
-          <td style="border:1px solid #CAD8E4;padding:8px 10px;text-align:left;direction:ltr;font-weight:800;">${fmtUsd(inv.remainingUsd)}</td>
-        </tr>
-        <tr>
-          <td style="border:1px solid #CAD8E4;padding:8px 10px;">المتبقي يعادل ببنكك اليوم</td>
-          <td style="border:1px solid #CAD8E4;padding:8px 10px;text-align:left;">${fmtNum(inv.remainingUsd * rate)} ج.س</td>
+          <td style="border:1px solid #CAD8E4;padding:8px 10px;font-weight:800;">المتبقي آجل ($)</td>
+          <td style="border:1px solid #CAD8E4;padding:8px 10px;text-align:left;font-weight:800;direction:ltr;">${fmtUsd(inv.remainingUsd)}</td>
         </tr>`
       : "";
 
@@ -122,13 +124,15 @@ function buildInvoiceDomNode(opts: InvoicePdfOptions): HTMLDivElement {
   // Once converted to FINAL, it is completely omitted from print & PDF.
   const bNo = (opts.bankakAccountNumber || "").trim();
   const bName = (opts.bankakAccountName || "").trim();
+  const sdgTransferEq = inv.netTotalUsd * rate;
   const proformaBankakBoxHtml =
     isProforma && (bNo || bName)
       ? `<div style="margin-top:20px;background:${softActive};border:2px solid ${activeHex};border-radius:12px;padding:14px 16px;">
-          <div style="font-size:13px;font-weight:800;color:${activeHex};margin-bottom:6px;">بيانات السداد عبر بنكك</div>
+          <div style="font-size:13px;font-weight:800;color:${activeHex};margin-bottom:6px;">بيانات السداد عبر بنكك (للتحويل الفوري بالجنيه السوداني)</div>
           ${bNo ? `<div style="font-size:19px;font-weight:900;color:${activeHex};letter-spacing:1px;direction:ltr;display:inline-block;background:#fff;border:1.4px solid ${activeHex};padding:5px 14px;border-radius:8px;">${escapeHtml(bNo)}</div>` : ""}
           ${bName ? `<p style="margin:7px 0 0 0;font-size:13px;color:#0B1C2C;"><b>باسم:</b> ${escapeHtml(bName)}</p>` : ""}
-          <p style="margin:8px 0 0 0;font-size:11px;color:#526577;">يرجى إرسال إشعار التحويل لتأكيد الطلب وإصدار الفاتورة النهائية.</p>
+          ${showUsd ? `<p style="margin:7px 0 0 0;font-size:12px;color:#0B1C2C;"><b>المبلغ المعادل للتحويل اليوم:</b> ${fmtNum(sdgTransferEq)} ج.س</p>` : ""}
+          <p style="margin:6px 0 0 0;font-size:11px;color:#526577;">يرجى إرسال إشعار التحويل لتأكيد الطلب وإصدار الفاتورة النهائية.</p>
         </div>`
       : "";
 
@@ -170,7 +174,6 @@ function buildInvoiceDomNode(opts: InvoicePdfOptions): HTMLDivElement {
       <div>
         <p style="margin:0;"><b>التاريخ:</b> ${escapeHtml(inv.date)}</p>
         <p style="margin:4px 0 0 0;"><b>طريقة الدفع:</b> ${escapeHtml(inv.paymentStatus)}</p>
-        <p style="margin:4px 0 0 0;"><b>سعر الصرف (USD→SDG):</b> ${fmtNum(rate)} ج.س</p>
       </div>
     </div>
     <table style="width:100%;border-collapse:collapse;font-size:13px;">
@@ -180,28 +183,24 @@ function buildInvoiceDomNode(opts: InvoicePdfOptions): HTMLDivElement {
           <th style="background:${activeHex};color:#fff;border:1px solid #CAD8E4;padding:9px 8px;text-align:right;">كود الصنف</th>
           <th style="background:${activeHex};color:#fff;border:1px solid #CAD8E4;padding:9px 8px;text-align:right;">اسم الصنف</th>
           <th style="background:${activeHex};color:#fff;border:1px solid #CAD8E4;padding:9px 8px;text-align:center;">الكمية</th>
-          <th style="background:${activeHex};color:#fff;border:1px solid #CAD8E4;padding:9px 8px;text-align:left;">سعر الوحدة ($)</th>
-          <th style="background:${activeHex};color:#fff;border:1px solid #CAD8E4;padding:9px 8px;text-align:left;">الإجمالي ($)</th>
+          <th style="background:${activeHex};color:#fff;border:1px solid #CAD8E4;padding:9px 8px;text-align:left;">سعر الوحدة (${currencyLabel})</th>
+          <th style="background:${activeHex};color:#fff;border:1px solid #CAD8E4;padding:9px 8px;text-align:left;">الإجمالي (${currencyLabel})</th>
         </tr>
       </thead>
       <tbody>${rowsHtml}</tbody>
     </table>
     <table style="margin-top:18px;width:380px;margin-right:auto;border-collapse:collapse;font-size:13px;">
       <tr>
-        <td style="border:1px solid #CAD8E4;padding:8px 10px;">الإجمالي قبل الخصم ($)</td>
-        <td style="border:1px solid #CAD8E4;padding:8px 10px;text-align:left;direction:ltr;">${fmtUsd(inv.subtotalUsd)}</td>
+        <td style="border:1px solid #CAD8E4;padding:8px 10px;">الإجمالي قبل الخصم (${currencyLabel})</td>
+        <td style="border:1px solid #CAD8E4;padding:8px 10px;text-align:left;direction:${showUsd ? "ltr" : "rtl"};">${showUsd ? fmtUsd(inv.subtotalUsd) : `${fmtNum(inv.subtotalUsd * rate)} ج.س`}</td>
       </tr>
       <tr>
-        <td style="border:1px solid #CAD8E4;padding:8px 10px;">الخصم ($)</td>
-        <td style="border:1px solid #CAD8E4;padding:8px 10px;text-align:left;direction:ltr;">${fmtUsd(inv.discountUsd)}</td>
+        <td style="border:1px solid #CAD8E4;padding:8px 10px;">الخصم (${currencyLabel})</td>
+        <td style="border:1px solid #CAD8E4;padding:8px 10px;text-align:left;direction:${showUsd ? "ltr" : "rtl"};">${showUsd ? fmtUsd(inv.discountUsd) : `${fmtNum(inv.discountUsd * rate)} ج.س`}</td>
       </tr>
       <tr style="background:${softActive};font-weight:900;font-size:15px;">
-        <td style="border:1.5px solid ${activeHex};color:${activeHex};padding:10px;">${isProforma ? "الإجمالي التقديري الصافي ($)" : "الصافي بالدولار (USD)"}</td>
-        <td style="border:1.5px solid ${activeHex};padding:10px;text-align:left;direction:ltr;">${fmtUsd(inv.netTotalUsd)}</td>
-      </tr>
-      <tr>
-        <td style="border:1px solid #CAD8E4;padding:8px 10px;">يعادل بالجنيه السوداني (بنكك)</td>
-        <td style="border:1px solid #CAD8E4;padding:8px 10px;text-align:left;">${fmtNum(inv.netTotalUsd * rate)} ج.س</td>
+        <td style="border:1.5px solid ${activeHex};color:${activeHex};padding:10px;">${isProforma ? `الإجمالي التقديري الصافي (${currencyLabel})` : `الصافي النهائي (${currencyLabel})`}</td>
+        <td style="border:1.5px solid ${activeHex};padding:10px;text-align:left;direction:${showUsd ? "ltr" : "rtl"};">${showUsd ? fmtUsd(inv.netTotalUsd) : `${fmtNum(inv.netTotalUsd * rate)} ج.س`}</td>
       </tr>
       ${creditRows}
     </table>

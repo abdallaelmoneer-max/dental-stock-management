@@ -27,46 +27,56 @@ export function buildInvoiceShareText(
   liveRate: number
 ): string {
   const brand = companyName.trim() || "DentStock";
-  const header = inv.isProforma ? "عرض سعر / فاتورة مبدئية" : "فاتورة مبيعات";
+  const isProforma = inv.isProforma;
+  const isCredit = inv.paymentStatus === PaymentMethods.CREDIT;
+  const showUsd = isCredit;
+  const header = isProforma ? "عرض سعر / فاتورة مبدئية" : "فاتورة مبيعات";
   const rate = liveRate > 0 ? liveRate : inv.exchangeRateSnapshot;
   const lines: string[] = [
     brand,
     `${header}: ${inv.invoiceNo}`,
     `التاريخ: ${inv.date}`,
     `العميل: ${inv.customerName}`,
-    `${inv.isProforma ? "الدفع المقترح" : "طريقة الدفع"}: ${inv.paymentStatus}`,
+    `${isProforma ? "الدفع المقترح" : "طريقة الدفع"}: ${inv.paymentStatus}`,
     "━━━━━━━━━━━━━━━━━━",
   ];
   inv.lines.forEach((line, idx) => {
     lines.push(
-      `${idx + 1}. ${line.name} ×${line.qty} = ${fmtUsd(line.lineTotalUsd)}`
+      `${idx + 1}. ${line.name} ×${line.qty} = ${showUsd ? fmtUsd(line.lineTotalUsd) : `${fmtNum(line.lineTotalUsd * rate)} ج.س`}`
     );
   });
   lines.push("━━━━━━━━━━━━━━━━━━");
-  lines.push(`الإجمالي قبل الخصم: ${fmtUsd(inv.subtotalUsd)}`);
-  if (inv.discountUsd > 0) {
-    lines.push(`الخصم: ${fmtUsd(inv.discountUsd)}`);
-  }
-  lines.push(`الصافي بالدولار: ${fmtUsd(inv.netTotalUsd)}`);
-  if (rate > 0) {
-    lines.push(
-      `المعادل بسعر اليوم (${fmtNum(rate)} ج.س/$): ${fmtNum(inv.netTotalUsd * rate)} ج.س`
-    );
-  }
-  if (inv.paidAmountUsd > 0) {
-    lines.push(`المدفوع مقدماً: ${fmtUsd(inv.paidAmountUsd)}`);
-  }
-  if (inv.paymentStatus === PaymentMethods.CREDIT && inv.remainingUsd > 0) {
-    lines.push(`المتبقي آجل (مثبّت بالدولار): ${fmtUsd(inv.remainingUsd)}`);
-    lines.push(
-      "ملاحظة: يُسدَّد الرصيد الآجل بالدولار أو ما يعادله بالجنيه السوداني بسعر السوق يوم السداد."
-    );
+  if (showUsd) {
+    lines.push(`الإجمالي قبل الخصم: ${fmtUsd(inv.subtotalUsd)}`);
+    if (inv.discountUsd > 0) {
+      lines.push(`الخصم: ${fmtUsd(inv.discountUsd)}`);
+    }
+    lines.push(`الصافي النهائي: ${fmtUsd(inv.netTotalUsd)}`);
+    if (isProforma) {
+      lines.push(`المعادل للتحويل الفوري اليوم عبر بنكك: ${fmtNum(inv.netTotalUsd * rate)} ج.س`);
+    }
+    if (isCredit && inv.paidAmountUsd > 0) {
+      lines.push(`المدفوع مقدماً: ${fmtUsd(inv.paidAmountUsd)}`);
+    }
+    if (isCredit && inv.remainingUsd > 0) {
+      lines.push(`المتبقي آجل: ${fmtUsd(inv.remainingUsd)}`);
+    }
+  } else {
+    lines.push(`الإجمالي قبل الخصم: ${fmtNum(inv.subtotalUsd * rate)} ج.س`);
+    if (inv.discountUsd > 0) {
+      lines.push(`الخصم: ${fmtNum(inv.discountUsd * rate)} ج.س`);
+    }
+    lines.push(`الصافي النهائي: ${fmtNum(inv.netTotalUsd * rate)} ج.س`);
   }
   if (inv.bankakRef) {
     lines.push(`رقم عملية بنكك: ${inv.bankakRef}`);
   }
-  if (inv.isProforma) {
-    lines.push("ملاحظة: هذه فاتورة مبدئية للعلم والتسعير فقط ولم يُخصم من المخزون.");
+  if (isProforma && isCredit) {
+    lines.push("ملاحظة: هذه فاتورة مبدئية (عرض سعر) بنظام الآجل ومُسعّرة بالدولار وتُسوّى بسعر الصرف يوم السداد.");
+  } else if (isProforma) {
+    lines.push("ملاحظة: هذه فاتورة مبدئية (عرض سعر) للعلم والتسعير فقط ولم يُخصم من المخزون.");
+  } else if (isCredit) {
+    lines.push("ملاحظة: الرصيد المتبقي مسجل كذمة آجلة بالدولار وتُسوّى بسعر الصرف يوم السداد.");
   }
   lines.push("شكراً لتعاملكم معنا • DentStock");
   return lines.join("\n");
@@ -83,15 +93,10 @@ export function buildDebtReminderMessage(
   const sdgEq = summary.remainingUsd * Math.max(0, liveRate);
   const lines = [
     `السلام عليكم ${summary.customerName}،`,
-    `تذكير ودي من ${brand} بخصوص الرصيد الآجل المثبّت بالدولار:`,
+    `تذكير ودي من ${brand} بخصوص الرصيد الآجل:`,
     "━━━━━━━━━━━━━━━━━━",
-    `إجمالي الرصيد المتبقي: ${fmtUsd(summary.remainingUsd)}`,
+    `إجمالي الرصيد المتبقي: ${fmtNum(sdgEq)} ج.س`,
   ];
-  if (liveRate > 0) {
-    lines.push(
-      `المعادل بسعر صرف اليوم (${fmtNum(liveRate)} ج.س/$): ${fmtNum(sdgEq)} ج.س`
-    );
-  }
   if (bankakAccountNumber?.trim()) {
     lines.push(
       `التحويل عبر بنكك: ${bankakAccountNumber.trim()}${bankakAccountName?.trim() ? ` (${bankakAccountName.trim()})` : ""}`

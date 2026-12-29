@@ -26,8 +26,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -56,20 +58,27 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.example.data.Invoice
 import com.example.data.Product
 import com.example.data.fmtNum
@@ -115,8 +124,32 @@ fun DashboardScreen(
     onViewAllInventory: () -> Unit
 ) {
     val a2 = LocalA2Colors.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val coroutineScope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
     var rateText by remember(exchangeRate) { mutableStateOf(fmtNum(exchangeRate).replace(",", "")) }
     var newCustomer by remember { mutableStateOf("") }
+
+    fun submitExchangeRate() {
+        val parsed = rateText.trim().toDoubleOrNull()
+        if (parsed != null && parsed > 0) {
+            onUpdateRate(parsed)
+        } else {
+            onUpdateRate(-1.0)
+        }
+        focusManager.clearFocus()
+        keyboardController?.hide()
+    }
+
+    fun submitNewCustomer() {
+        if (newCustomer.isNotBlank()) {
+            onAddCustomer(newCustomer.trim())
+            newCustomer = ""
+            focusManager.clearFocus()
+            keyboardController?.hide()
+        }
+    }
 
     val finalInvoices = remember(invoices) { invoices.filter { it.isFinal } }
     val proformaCount = remember(invoices) { invoices.count { it.isProforma } }
@@ -158,6 +191,7 @@ fun DashboardScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 760.dp),
@@ -909,7 +943,13 @@ fun DashboardScreen(
                                     .testTag("exchange_rate_input"),
                                 singleLine = true,
                                 shape = CircleShape,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Decimal,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = { submitExchangeRate() }
+                                ),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                                     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -920,14 +960,7 @@ fun DashboardScreen(
                             )
                             val updateRateInteraction = remember { MutableInteractionSource() }
                             Button(
-                                onClick = {
-                                    val parsed = rateText.trim().toDoubleOrNull()
-                                    if (parsed != null && parsed > 0) {
-                                        onUpdateRate(parsed)
-                                    } else {
-                                        onUpdateRate(-1.0)
-                                    }
-                                },
+                                onClick = { submitExchangeRate() },
                                 interactionSource = updateRateInteraction,
                                 modifier = Modifier
                                     .height(54.dp)
@@ -1074,9 +1107,20 @@ fun DashboardScreen(
                                 onValueChange = { newCustomer = it },
                                 modifier = Modifier
                                     .weight(1f)
+                                    .onFocusChanged { focusState ->
+                                        if (focusState.isFocused) {
+                                            coroutineScope.launch {
+                                                delay(260)
+                                                val lastIdx = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                                                listState.animateScrollToItem(lastIdx)
+                                            }
+                                        }
+                                    }
                                     .testTag("dashboard_add_customer_input"),
                                 singleLine = true,
                                 shape = CircleShape,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { submitNewCustomer() }),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                                     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1086,12 +1130,7 @@ fun DashboardScreen(
                             )
                             val addCustomerInteraction = remember { MutableInteractionSource() }
                             FilledTonalButton(
-                                onClick = {
-                                    if (newCustomer.isNotBlank()) {
-                                        onAddCustomer(newCustomer)
-                                        newCustomer = ""
-                                    }
-                                },
+                                onClick = { submitNewCustomer() },
                                 interactionSource = addCustomerInteraction,
                                 modifier = Modifier
                                     .size(54.dp)

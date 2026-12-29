@@ -264,23 +264,22 @@ export function InventoryView({
                 <div className="flex w-full items-center justify-between gap-2">
                   <div>
                     <p
-                      className="text-[11px]"
-                      style={{ color: "var(--text-secondary)" }}
-                    >
-                      التكلفة: {fmtUsd(p.costUsd)} (≈{" "}
-                      {fmtNum(p.costUsd * exchangeRate)} ج.س)
-                    </p>
-                    <p
                       className="text-sm font-extrabold"
                       style={{ color: "var(--primary)" }}
                     >
-                      البيع: {fmtUsd(sellUsd)}{" "}
-                      <span
-                        className="text-[11px] font-semibold"
-                        style={{ color: "var(--text-secondary)" }}
-                      >
-                        (≈ {fmtNum(sellUsd * exchangeRate)} ج.س)
-                      </span>
+                      البيع: {fmtNum(sellUsd * exchangeRate)} ج.س
+                    </p>
+                    <p
+                      className="text-[11px]"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      التكلفة: {fmtNum(p.costUsd * exchangeRate)} ج.س
+                    </p>
+                    <p
+                      className="text-[10px] opacity-80"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      داخلي: بيع {fmtUsd(sellUsd)} • تكلفة {fmtUsd(p.costUsd)}
                     </p>
                   </div>
                   <div
@@ -290,7 +289,9 @@ export function InventoryView({
                       color: profitUsd >= 0 ? "var(--in-fg)" : "var(--out-fg)",
                     }}
                   >
-                    <p className="text-[10px] font-bold opacity-85">ربح القطعة</p>
+                    <p className="text-[10px] font-bold opacity-85">
+                      {profitUsd >= 0 ? "ربح القطعة (داخلي)" : "خسارة القطعة (داخلي)"}
+                    </p>
                     <p className="text-xs font-extrabold">
                       {fmtUsd(profitUsd)}
                     </p>
@@ -361,15 +362,28 @@ function ProductEditorModal({
   const [cat, setCat] = useState(product?.category ?? "Restorative");
   const [qty, setQty] = useState(String(product?.manualQty ?? 0));
   const [reorder, setReorder] = useState(String(product?.reorderLevel ?? 2));
-  const [costUsd, setCostUsd] = useState(String(product?.costUsd ?? 0));
-  const [sellUsd, setSellUsd] = useState(
-    String(product ? getEffectiveSellUsd(product, exchangeRate) : 0)
+  const safeRate = exchangeRate > 0 ? exchangeRate : 1;
+  const [costSdg, setCostSdg] = useState(
+    product && product.costUsd > 0
+      ? String(Math.round(product.costUsd * safeRate * 100) / 100)
+      : ""
+  );
+  const [sellSdg, setSellSdg] = useState(
+    product
+      ? (() => {
+          const s = getEffectiveSellUsd(product, safeRate) * safeRate;
+          return s > 0 ? String(Math.round(s * 100) / 100) : "";
+        })()
+      : ""
   );
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const costNum = Number.parseFloat(costUsd) || 0;
-  const sellNum = Number.parseFloat(sellUsd) || 0;
-  const previewProfitUsd = sellNum - costNum;
+  const costSdgNum = Number.parseFloat(costSdg) || 0;
+  const sellSdgNum = Number.parseFloat(sellSdg) || 0;
+  const costUsdNum = costSdgNum / safeRate;
+  const sellUsdNum = sellSdgNum / safeRate;
+  const previewProfitUsd = sellUsdNum - costUsdNum;
+  const previewProfitSdg = sellSdgNum - costSdgNum;
 
   const fieldCls =
     "min-h-[46px] w-full rounded-2xl border px-3.5 text-sm font-semibold outline-none focus:border-[#008B74]";
@@ -504,23 +518,25 @@ function ProductEditorModal({
         </div>
         <div className="grid grid-cols-2 gap-2.5">
           <label className="text-xs font-bold">
-            التكلفة (دولار $)
+            التكلفة (ج.س)
             <input
               type="number"
-              step="0.01"
-              value={costUsd}
-              onChange={(e) => setCostUsd(e.target.value)}
+              step="any"
+              value={costSdg}
+              onChange={(e) => setCostSdg(e.target.value)}
+              placeholder="0"
               className={`font-latin mt-1 ${fieldCls}`}
               style={fieldStyle}
             />
           </label>
           <label className="text-xs font-bold">
-            سعر البيع (دولار $)
+            سعر البيع للعميل (ج.س)
             <input
               type="number"
-              step="0.01"
-              value={sellUsd}
-              onChange={(e) => setSellUsd(e.target.value)}
+              step="any"
+              value={sellSdg}
+              onChange={(e) => setSellSdg(e.target.value)}
+              placeholder="0"
               className={`font-latin mt-1 ${fieldCls}`}
               style={fieldStyle}
             />
@@ -535,13 +551,15 @@ function ProductEditorModal({
             color: previewProfitUsd >= 0 ? "var(--in-fg)" : "var(--out-fg)",
           }}
         >
-          <p>
-            البيع بالجنيه اليوم ({fmtNum(exchangeRate)} ج.س/$):{" "}
-            {fmtNum(sellNum * exchangeRate)} ج.س
+          <p className="text-[11px] font-semibold opacity-85">
+            حساب داخلي بالدولار (سعر الصرف {fmtNum(safeRate)} ج.س) — لا يظهر للعميل
+          </p>
+          <p className="mt-0.5 font-semibold">
+            التكلفة: {fmtUsd(costUsdNum)} • البيع: {fmtUsd(sellUsdNum)}
           </p>
           <p className="mt-0.5 text-sm font-extrabold">
-            صافي ربح القطعة: {fmtUsd(previewProfitUsd)} (≈{" "}
-            {fmtNum(previewProfitUsd * exchangeRate)} ج.س)
+            {previewProfitUsd >= 0 ? "ربح القطعة" : "خسارة القطعة"}:{" "}
+            {fmtUsd(previewProfitUsd)} ({fmtNum(previewProfitSdg)} ج.س)
           </p>
         </div>
 
@@ -565,8 +583,8 @@ function ProductEditorModal({
                 category: cat.trim() || "General",
                 manualQty: parseInt(qty, 10) || 0,
                 reorderLevel: parseInt(reorder, 10) || 2,
-                costUsd: costNum,
-                sellUsd: sellNum,
+                costUsd: costUsdNum,
+                sellUsd: sellUsdNum,
               })
             }
             className="min-h-[48px] flex-1 rounded-full text-sm font-extrabold cursor-pointer disabled:opacity-50"

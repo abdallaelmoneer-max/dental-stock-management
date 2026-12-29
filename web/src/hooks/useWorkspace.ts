@@ -633,18 +633,21 @@ export function useWorkspace({
         const p = byCode.get(line.code);
         if (p) items.push({ product: p, qty: line.qty });
       }
+      const safeRate = exchangeRate > 0 ? exchangeRate : 1;
+      const discSdg = Math.round((invoice.discountUsd || 0) * safeRate);
+      const paidSdg = Math.round((invoice.paidAmountUsd || 0) * safeRate);
       setPreviousTab("INVOICES");
       setSelectedInvoiceType(InvoiceTypes.PROFORMA);
       setSelectedCustomer(invoice.customerName);
       setPaymentMethod(invoice.paymentStatus);
-      setDiscountText(String(invoice.discountUsd || 0));
-      setInitialPaidText(String(invoice.paidAmountUsd || 0));
+      setDiscountText(String(discSdg));
+      setInitialPaidText(String(paidSdg));
       setBankakRefText(invoice.bankakRef || "");
       setCart(items);
       setSelectedTab("NEW_SALE");
       onToast(`تم نسخ أصناف ${invoice.invoiceNo} إلى السلة`);
     },
-    [products, onToast]
+    [products, exchangeRate, onToast]
   );
 
   // Cloud mutations
@@ -815,11 +818,14 @@ export function useWorkspace({
       return;
     }
     const invNo = nextInvoiceNo(selectedInvoiceType);
-    const discountUsd = Math.max(0, Number.parseFloat(discountText) || 0);
-    const paidAmountUsd =
+    const safeRate = exchangeRate > 0 ? exchangeRate : 1;
+    const discountSdg = Math.max(0, Number.parseFloat(discountText) || 0);
+    const discountUsd = discountSdg / safeRate;
+    const paidAmountSdg =
       paymentMethod === PaymentMethods.CREDIT
         ? Math.max(0, Number.parseFloat(initialPaidText) || 0)
         : 0;
+    const paidAmountUsd = paidAmountSdg / safeRate;
     const customerPhone =
       customerRecords.find((c) => c.name === selectedCustomer)?.phone ?? "";
 

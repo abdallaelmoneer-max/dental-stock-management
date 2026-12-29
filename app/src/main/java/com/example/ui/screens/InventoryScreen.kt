@@ -414,44 +414,50 @@ private fun InventoryProductCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    if (isCeo) {
-                        Text(
-                            text = "التكلفة: ${com.example.data.fmtUsd(costUsd)} (${fmtNum(costUsd * exchangeRate)} ج.س)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                     Text(
-                        text = "البيع: ${com.example.data.fmtUsd(sellUsd)} (${fmtNum(sellSdg)} ج.س)",
+                        text = "البيع: ${fmtNum(sellSdg)} ج.س",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.primary
                     )
+                    if (isCeo) {
+                        Text(
+                            text = "التكلفة: ${fmtNum(costUsd * exchangeRate)} ج.س",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "داخلي: بيع ${com.example.data.fmtUsd(sellUsd)} • تكلفة ${com.example.data.fmtUsd(costUsd)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                        )
+                    }
                 }
                 if (isCeo) {
+                    val isProfit = unitProfitUsd >= 0
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = if (unitProfitUsd >= 0) a2.inStockBg else a2.outOfStockBg
+                        color = if (isProfit) a2.inStockBg else a2.outOfStockBg
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
                             horizontalAlignment = Alignment.End
                         ) {
                             Text(
-                                text = "ربح القطعة",
+                                text = if (isProfit) "ربح القطعة (داخلي)" else "خسارة القطعة (داخلي)",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = (if (unitProfitUsd >= 0) a2.inStockFg else a2.outOfStockFg).copy(alpha = 0.85f)
+                                color = (if (isProfit) a2.inStockFg else a2.outOfStockFg).copy(alpha = 0.85f)
                             )
                             Text(
                                 text = com.example.data.fmtUsd(unitProfitUsd),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (unitProfitUsd >= 0) a2.inStockFg else a2.outOfStockFg
+                                color = if (isProfit) a2.inStockFg else a2.outOfStockFg
                             )
                             Text(
                                 text = "${fmtNum(unitProfitSdg)} ج.س",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = (if (unitProfitUsd >= 0) a2.inStockFg else a2.outOfStockFg).copy(alpha = 0.8f)
+                                color = (if (isProfit) a2.inStockFg else a2.outOfStockFg).copy(alpha = 0.8f)
                             )
                         }
                     }
@@ -477,14 +483,21 @@ private fun ProductEditDialog(
     var cat by remember { mutableStateOf(product?.category ?: "Restorative") }
     var qty by remember { mutableStateOf((product?.manualQty ?: 0).toString()) }
     var reorder by remember { mutableStateOf((product?.reorderLevel ?: 2).toString()) }
-    var costUsdText by remember { mutableStateOf((product?.effectiveCostUsd ?: 0.0).let { if (it == 0.0) "" else fmtNum(it).replace(",", "") }) }
-    var sellUsdText by remember { mutableStateOf((product?.effectiveSellUsd(exchangeRate) ?: 0.0).let { if (it == 0.0) "" else fmtNum(it).replace(",", "") }) }
+    val safeRate = if (exchangeRate > 0.0) exchangeRate else 1.0
+    var costSdgText by remember {
+        val initSdg = (product?.effectiveCostUsd ?: 0.0) * safeRate
+        mutableStateOf(if (initSdg == 0.0) "" else fmtNum(initSdg).replace(",", ""))
+    }
+    var sellSdgText by remember {
+        val initSdg = (product?.effectiveSellUsd(safeRate) ?: 0.0) * safeRate
+        mutableStateOf(if (initSdg == 0.0) "" else fmtNum(initSdg).replace(",", ""))
+    }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
-    val previewCostUsd = costUsdText.toDoubleOrNull() ?: 0.0
-    val previewSellUsd = sellUsdText.toDoubleOrNull() ?: 0.0
-    val previewCostSdg = previewCostUsd * exchangeRate
-    val previewSellSdg = previewSellUsd * exchangeRate
+    val previewCostSdg = costSdgText.replace(",", "").toDoubleOrNull() ?: 0.0
+    val previewSellSdg = sellSdgText.replace(",", "").toDoubleOrNull() ?: 0.0
+    val previewCostUsd = previewCostSdg / safeRate
+    val previewSellUsd = previewSellSdg / safeRate
     val previewProfitUsd = previewSellUsd - previewCostUsd
     val previewProfitSdg = previewSellSdg - previewCostSdg
 
@@ -581,10 +594,10 @@ private fun ProductEditDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
-                    value = costUsdText,
-                    onValueChange = { costUsdText = it },
-                    label = { Text("سعر التكلفة بالدولار (USD)") },
-                    prefix = { Text("$") },
+                    value = costSdgText,
+                    onValueChange = { costSdgText = it },
+                    label = { Text("سعر التكلفة (ج.س)") },
+                    suffix = { Text("ج.س") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     shape = RoundedCornerShape(18.dp),
@@ -592,10 +605,10 @@ private fun ProductEditDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
-                    value = sellUsdText,
-                    onValueChange = { sellUsdText = it },
-                    label = { Text("سعر البيع بالدولار (USD)") },
-                    prefix = { Text("$") },
+                    value = sellSdgText,
+                    onValueChange = { sellSdgText = it },
+                    label = { Text("سعر البيع للعميل (ج.س)") },
+                    suffix = { Text("ج.س") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     shape = RoundedCornerShape(18.dp),
@@ -603,31 +616,33 @@ private fun ProductEditDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(2.dp))
+                val isProfit = previewProfitUsd >= 0.0
+                val statusFg = if (isProfit) a2.inStockFg else a2.outOfStockFg
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = if (previewProfitUsd >= 0) a2.inStockBg else a2.outOfStockBg
+                    color = if (isProfit) a2.inStockBg else a2.outOfStockBg
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(13.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            text = "التكلفة بسعر اليوم: ${fmtNum(previewCostSdg)} ج.س",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (previewProfitUsd >= 0) a2.inStockFg else a2.outOfStockFg
+                            text = "حساب داخلي بالدولار (بسعر صرف ${fmtNum(safeRate)} ج.س) — لا يظهر للعميل",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = statusFg.copy(alpha = 0.85f)
                         )
                         Text(
-                            text = "سعر البيع بسعر اليوم: ${fmtNum(previewSellSdg)} ج.س",
+                            text = "التكلفة: ${com.example.data.fmtUsd(previewCostUsd)} • البيع: ${com.example.data.fmtUsd(previewSellUsd)}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (previewProfitUsd >= 0) a2.inStockFg else a2.outOfStockFg
+                            color = statusFg
                         )
                         Text(
-                            text = "صافي ربح القطعة: ${com.example.data.fmtUsd(previewProfitUsd)} (${fmtNum(previewProfitSdg)} ج.س)",
+                            text = "${if (isProfit) "ربح القطعة" else "خسارة القطعة"}: ${com.example.data.fmtUsd(previewProfitUsd)} (${fmtNum(previewProfitSdg)} ج.س)",
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (previewProfitUsd >= 0) a2.inStockFg else a2.outOfStockFg
+                            fontWeight = FontWeight.ExtraBold,
+                            color = statusFg
                         )
                     }
                 }
@@ -668,8 +683,8 @@ private fun ProductEditDialog(
                             cat.trim().ifEmpty { "General" },
                             qty.toIntOrNull() ?: 0,
                             reorder.toIntOrNull() ?: 2,
-                            costUsdText.toDoubleOrNull() ?: 0.0,
-                            sellUsdText.toDoubleOrNull() ?: 0.0
+                            previewCostUsd,
+                            previewSellUsd
                         )
                     }
                 },
