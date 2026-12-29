@@ -323,10 +323,10 @@ export function DashboardView({
               step="1"
               value={rateDraft}
               onChange={(e) => setRateDraft(e.target.value)}
-              className="font-latin min-h-[48px] flex-1 rounded-2xl border px-4 text-sm font-bold outline-none focus:border-[#008B74]"
+              className="font-latin min-h-[48px] flex-1 rounded-2xl border-[1.5px] px-4 text-sm font-bold outline-none focus:border-[var(--primary)]"
               style={{
-                background: "var(--bg-surface-low)",
-                borderColor: "var(--border-subtle)",
+                background: "color-mix(in srgb, var(--primary) 9%, var(--bg-card))",
+                borderColor: "color-mix(in srgb, var(--primary) 48%, transparent)",
                 color: "var(--text-primary)",
               }}
             />

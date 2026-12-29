@@ -240,7 +240,7 @@ export function InventoryView({
                 </div>
 
                 <div
-                  className="grid w-full grid-cols-4 gap-1 rounded-2xl px-3 py-2 text-center text-[11px]"
+                  className="grid w-full grid-cols-3 gap-1 rounded-2xl px-3 py-2 text-center text-[11px]"
                   style={{ background: "var(--bg-surface-container)" }}
                 >
                   <div>
@@ -254,10 +254,6 @@ export function InventoryView({
                   <div>
                     <p style={{ color: "var(--text-secondary)" }}>مباع</p>
                     <p className="font-bold">{p.soldQty}</p>
-                  </div>
-                  <div>
-                    <p style={{ color: "var(--text-secondary)" }}>الحد</p>
-                    <p className="font-bold">{p.reorderLevel}</p>
                   </div>
                 </div>
 
@@ -357,15 +353,44 @@ function ProductEditorModal({
     sellUsd: number;
   }) => void;
 }) {
+  const DENTAL_CATEGORIES = [
+    "Restorative",
+    "Prosthodontics",
+    "Periodontics",
+    "Endodontics",
+    "Surgery",
+    "Orthodontics",
+    "Preventive",
+    "Pedodontics",
+    "Sterilization",
+    "General",
+  ];
+  function autoClassifyDentalCategory(rawName: string): string | null {
+    const n = rawName.trim().toLowerCase();
+    if (n.length < 3) return null;
+    if (/(endo|k-file|h-file|rotary|gutta|paper point|sealer|mta|dycal|edta|eugenol|apex|gates|spreader|pulp|canal|fiber post|metal post|farmacrosol|calcium hydroxide|zoe)/.test(n)) return "Endodontics";
+    if (/(surg|forcep|elevator|scalpel|blade|suture|needle|syringe|anesthes|lidoc|mepivac|articain|hemosta|bone|implant|extraction|chisel)/.test(n)) return "Surgery";
+    if (/(prostho|crown|bridge|impression|alginate|silicone|putty|denture|acrylic|bite|wax|tray|cement|temporary|temp )/.test(n)) return "Prosthodontics";
+    if (/(perio|scaler|curette|probe|gingiv|chlorhex|retraction|flap|ultrasonic)/.test(n)) return "Periodontics";
+    if (/(ortho|bracket|archwire|wire|ligature|elastic|molar band|retainer)/.test(n)) return "Orthodontics";
+    if (/(composite|flowable|bond|etch|gic|glass ionomer|matrix|wedge|polish|strip|disc|core|rubber dam|amalgam|varnish)/.test(n)) return "Restorative";
+    if (/(steril|autoclave|pouch|glove|mask|bib|suction|disinfect|gauze|cotton|saliva ejector)/.test(n)) return "Sterilization";
+    if (/(fluoride|sealant|prophy|brushing|prevent)/.test(n)) return "Preventive";
+    if (/(pedo|ssc|stainless steel crown|pulpotomy)/.test(n)) return "Pedodontics";
+    return null;
+  }
+
   const [code, setCode] = useState(product?.code ?? suggestedCode);
   const [name, setName] = useState(product?.name ?? "");
-  const [cat, setCat] = useState(product?.category ?? "Restorative");
+  const [cat, setCat] = useState(product?.category?.trim() || "Restorative");
+  const [catManual, setCatManual] = useState(Boolean(product));
+  const categoryOptions = Array.from(new Set([...DENTAL_CATEGORIES, cat])).filter(Boolean);
   const [qty, setQty] = useState(String(product?.manualQty ?? 0));
-  const [reorder, setReorder] = useState(String(product?.reorderLevel ?? 2));
+  const preservedReorder = product?.reorderLevel ?? 2;
   const safeRate = exchangeRate > 0 ? exchangeRate : 1;
-  const [costSdg, setCostSdg] = useState(
+  const [costUsd, setCostUsd] = useState(
     product && product.costUsd > 0
-      ? String(Math.round(product.costUsd * safeRate * 100) / 100)
+      ? String(Math.round(product.costUsd * 100) / 100)
       : ""
   );
   const [sellSdg, setSellSdg] = useState(
@@ -378,9 +403,9 @@ function ProductEditorModal({
   );
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const costSdgNum = Number.parseFloat(costSdg) || 0;
+  const costUsdNum = Number.parseFloat(costUsd) || 0;
+  const costSdgNum = costUsdNum * safeRate;
   const sellSdgNum = Number.parseFloat(sellSdg) || 0;
-  const costUsdNum = costSdgNum / safeRate;
   const sellUsdNum = sellSdgNum / safeRate;
   const previewProfitUsd = sellUsdNum - costUsdNum;
   const previewProfitSdg = sellSdgNum - costSdgNum;
@@ -479,51 +504,54 @@ function ProductEditorModal({
           <input
             type="text"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              const nextName = e.target.value;
+              setName(nextName);
+              if (!catManual) {
+                const auto = autoClassifyDentalCategory(nextName);
+                if (auto) setCat(auto);
+              }
+            }}
             className={`mt-1 ${fieldCls}`}
             style={fieldStyle}
           />
         </label>
         <label className="text-xs font-bold">
-          الفئة
-          <input
-            type="text"
+          نوع / تصنيف المادة
+          <select
             value={cat}
-            onChange={(e) => setCat(e.target.value)}
+            onChange={(e) => {
+              setCat(e.target.value);
+              setCatManual(true);
+            }}
+            className={`font-latin mt-1 ${fieldCls}`}
+            style={fieldStyle}
+          >
+            {categoryOptions.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-xs font-bold">
+          إجمالي الكمية المدخلة
+          <input
+            type="number"
+            value={qty}
+            onChange={(e) => setQty(e.target.value)}
             className={`font-latin mt-1 ${fieldCls}`}
             style={fieldStyle}
           />
         </label>
         <div className="grid grid-cols-2 gap-2.5">
           <label className="text-xs font-bold">
-            إجمالي الكمية المدخلة
-            <input
-              type="number"
-              value={qty}
-              onChange={(e) => setQty(e.target.value)}
-              className={`font-latin mt-1 ${fieldCls}`}
-              style={fieldStyle}
-            />
-          </label>
-          <label className="text-xs font-bold">
-            حد إعادة الطلب
-            <input
-              type="number"
-              value={reorder}
-              onChange={(e) => setReorder(e.target.value)}
-              className={`font-latin mt-1 ${fieldCls}`}
-              style={fieldStyle}
-            />
-          </label>
-        </div>
-        <div className="grid grid-cols-2 gap-2.5">
-          <label className="text-xs font-bold">
-            التكلفة (ج.س)
+            سعر التكلفة ($)
             <input
               type="number"
               step="any"
-              value={costSdg}
-              onChange={(e) => setCostSdg(e.target.value)}
+              value={costUsd}
+              onChange={(e) => setCostUsd(e.target.value)}
               placeholder="0"
               className={`font-latin mt-1 ${fieldCls}`}
               style={fieldStyle}
@@ -552,10 +580,10 @@ function ProductEditorModal({
           }}
         >
           <p className="text-[11px] font-semibold opacity-85">
-            حساب داخلي بالدولار (سعر الصرف {fmtNum(safeRate)} ج.س) — لا يظهر للعميل
+            حساب داخلي (سعر الصرف {fmtNum(safeRate)} ج.س) — لا يظهر للعميل
           </p>
           <p className="mt-0.5 font-semibold">
-            التكلفة: {fmtUsd(costUsdNum)} • البيع: {fmtUsd(sellUsdNum)}
+            التكلفة: {fmtUsd(costUsdNum)} ({fmtNum(costSdgNum)} ج.س) • البيع: {fmtUsd(sellUsdNum)}
           </p>
           <p className="mt-0.5 text-sm font-extrabold">
             {previewProfitUsd >= 0 ? "ربح القطعة" : "خسارة القطعة"}:{" "}
@@ -582,7 +610,7 @@ function ProductEditorModal({
                 name: name.trim(),
                 category: cat.trim() || "General",
                 manualQty: parseInt(qty, 10) || 0,
-                reorderLevel: parseInt(reorder, 10) || 2,
+                reorderLevel: preservedReorder,
                 costUsd: costUsdNum,
                 sellUsd: sellUsdNum,
               })

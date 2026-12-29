@@ -35,12 +35,17 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -268,6 +273,7 @@ fun InventoryScreen(
             product = editingProduct,
             suggestedCode = nextCode,
             exchangeRate = exchangeRate,
+            existingCategories = categories.filter { it != "الكل" },
             onDismiss = {
                 editingProduct = null
                 addingNew = false
@@ -400,11 +406,6 @@ private fun InventoryProductCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Text(
-                        text = "حد الطلب: ${product.reorderLevel}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
 
@@ -467,11 +468,49 @@ private fun InventoryProductCard(
     }
 }
 
+private val DENTAL_CATEGORIES = listOf(
+    "Restorative",
+    "Prosthodontics",
+    "Periodontics",
+    "Endodontics",
+    "Surgery",
+    "Orthodontics",
+    "Preventive",
+    "Pedodontics",
+    "Sterilization",
+    "General"
+)
+
+private fun autoClassifyDentalCategory(name: String): String? {
+    val n = name.trim().lowercase()
+    if (n.length < 3) return null
+    return when {
+        listOf("endo", "k-file", "h-file", "rotary", "gutta", "paper point", "sealer", "mta", "dycal", "edta", "eugenol", "apex", "gates", "spreader", "pulp", "canal", "fiber post", "metal post", "farmacrosol", "calcium hydroxide", "zoe").any { it in n } -> "Endodontics"
+        listOf("surg", "forcep", "elevator", "scalpel", "blade", "suture", "needle", "syringe", "anesthes", "lidoc", "mepivac", "articain", "hemosta", "bone", "implant", "extraction", "chisel").any { it in n } -> "Surgery"
+        listOf("prostho", "crown", "bridge", "impression", "alginate", "silicone", "putty", "denture", "acrylic", "bite", "wax", "tray", "cement", "temporary", "temp ").any { it in n } -> "Prosthodontics"
+        listOf("perio", "scaler", "curette", "probe", "gingiv", "chlorhex", "retraction", "flap", "ultrasonic").any { it in n } -> "Periodontics"
+        listOf("ortho", "bracket", "archwire", "wire", "ligature", "elastic", "molar band", "retainer").any { it in n } -> "Orthodontics"
+        listOf("composite", "flowable", "bond", "etch", "gic", "glass ionomer", "matrix", "wedge", "polish", "strip", "disc", "core", "rubber dam", "amalgam", "varnish").any { it in n } -> "Restorative"
+        listOf("steril", "autoclave", "pouch", "glove", "mask", "bib", "suction", "disinfect", "gauze", "cotton", "saliva ejector").any { it in n } -> "Sterilization"
+        listOf("fluoride", "sealant", "prophy", "brushing", "prevent").any { it in n } -> "Preventive"
+        listOf("pedo", "ssc", "stainless steel crown", "pulpotomy").any { it in n } -> "Pedodontics"
+        else -> null
+    }
+}
+
+private fun formatEditableDecimal(value: Double): String {
+    if (value == 0.0) return ""
+    val rounded = kotlin.math.round(value * 100.0) / 100.0
+    return if (rounded % 1.0 == 0.0) rounded.toLong().toString() else rounded.toString()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProductEditDialog(
     product: Product?,
     suggestedCode: String,
     exchangeRate: Double,
+    existingCategories: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onQuickRestock: (Int) -> Unit,
     onSave: (String, String, String, Int, Int, Double, Double) -> Unit,
@@ -480,13 +519,20 @@ private fun ProductEditDialog(
     val a2 = LocalA2Colors.current
     var code by remember { mutableStateOf(product?.code ?: suggestedCode) }
     var name by remember { mutableStateOf(product?.name ?: "") }
-    var cat by remember { mutableStateOf(product?.category ?: "Restorative") }
+    var cat by remember { mutableStateOf(product?.category?.ifBlank { "Restorative" } ?: "Restorative") }
+    var catManuallySelected by remember { mutableStateOf(product != null) }
+    var catDropdownExpanded by remember { mutableStateOf(false) }
+    val categoryOptions = remember(existingCategories, cat) {
+        (DENTAL_CATEGORIES + existingCategories + listOf(cat))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
     var qty by remember { mutableStateOf((product?.manualQty ?: 0).toString()) }
-    var reorder by remember { mutableStateOf((product?.reorderLevel ?: 2).toString()) }
+    val preservedReorder = product?.reorderLevel ?: 2
     val safeRate = if (exchangeRate > 0.0) exchangeRate else 1.0
-    var costSdgText by remember {
-        val initSdg = (product?.effectiveCostUsd ?: 0.0) * safeRate
-        mutableStateOf(if (initSdg == 0.0) "" else fmtNum(initSdg).replace(",", ""))
+    var costUsdText by remember {
+        mutableStateOf(formatEditableDecimal(product?.effectiveCostUsd ?: 0.0))
     }
     var sellSdgText by remember {
         val initSdg = (product?.effectiveSellUsd(safeRate) ?: 0.0) * safeRate
@@ -494,9 +540,9 @@ private fun ProductEditDialog(
     }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
-    val previewCostSdg = costSdgText.replace(",", "").toDoubleOrNull() ?: 0.0
+    val previewCostUsd = costUsdText.replace(",", "").toDoubleOrNull() ?: 0.0
+    val previewCostSdg = previewCostUsd * safeRate
     val previewSellSdg = sellSdgText.replace(",", "").toDoubleOrNull() ?: 0.0
-    val previewCostUsd = previewCostSdg / safeRate
     val previewSellUsd = previewSellSdg / safeRate
     val previewProfitUsd = previewSellUsd - previewCostUsd
     val previewProfitSdg = previewSellSdg - previewCostSdg
@@ -557,22 +603,60 @@ private fun ProductEditDialog(
                 )
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it },
+                    onValueChange = { newName ->
+                        name = newName
+                        if (!catManuallySelected) {
+                            autoClassifyDentalCategory(newName)?.let { cat = it }
+                        }
+                    },
                     label = { Text("اسم الصنف") },
                     singleLine = true,
                     shape = RoundedCornerShape(18.dp),
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = cat,
-                    onValueChange = { cat = it },
-                    label = { Text("الفئة") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
-                    colors = fieldColors,
+                ExposedDropdownMenuBox(
+                    expanded = catDropdownExpanded,
+                    onExpandedChange = { catDropdownExpanded = it },
                     modifier = Modifier.fillMaxWidth()
-                )
+                ) {
+                    OutlinedTextField(
+                        value = cat,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("نوع / تصنيف المادة") },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = catDropdownExpanded)
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        colors = fieldColors,
+                        modifier = Modifier
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth()
+                            .testTag("product_category_dropdown")
+                    )
+                    ExposedDropdownMenu(
+                        expanded = catDropdownExpanded,
+                        onDismissRequest = { catDropdownExpanded = false }
+                    ) {
+                        categoryOptions.forEach { option ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = option,
+                                        fontWeight = if (option == cat) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                onClick = {
+                                    cat = option
+                                    catManuallySelected = true
+                                    catDropdownExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = qty,
                     onValueChange = { qty = it },
@@ -584,25 +668,17 @@ private fun ProductEditDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
-                    value = reorder,
-                    onValueChange = { reorder = it },
-                    label = { Text("حد إعادة الطلب") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = costSdgText,
-                    onValueChange = { costSdgText = it },
-                    label = { Text("سعر التكلفة (ج.س)") },
-                    suffix = { Text("ج.س") },
+                    value = costUsdText,
+                    onValueChange = { costUsdText = it },
+                    label = { Text("سعر التكلفة ($)") },
+                    prefix = { Text("$") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     shape = RoundedCornerShape(18.dp),
                     colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("product_cost_usd_input")
                 )
                 OutlinedTextField(
                     value = sellSdgText,
@@ -613,7 +689,9 @@ private fun ProductEditDialog(
                     singleLine = true,
                     shape = RoundedCornerShape(18.dp),
                     colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("product_sell_sdg_input")
                 )
                 Spacer(Modifier.height(2.dp))
                 val isProfit = previewProfitUsd >= 0.0
@@ -629,12 +707,12 @@ private fun ProductEditDialog(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            text = "حساب داخلي بالدولار (بسعر صرف ${fmtNum(safeRate)} ج.س) — لا يظهر للعميل",
+                            text = "حساب داخلي (سعر صرف ${fmtNum(safeRate)} ج.س) — لا يظهر للعميل",
                             style = MaterialTheme.typography.labelSmall,
                             color = statusFg.copy(alpha = 0.85f)
                         )
                         Text(
-                            text = "التكلفة: ${com.example.data.fmtUsd(previewCostUsd)} • البيع: ${com.example.data.fmtUsd(previewSellUsd)}",
+                            text = "التكلفة: ${com.example.data.fmtUsd(previewCostUsd)} (${fmtNum(previewCostSdg)} ج.س) • البيع: ${com.example.data.fmtUsd(previewSellUsd)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = statusFg
                         )
@@ -682,7 +760,7 @@ private fun ProductEditDialog(
                             name.trim(),
                             cat.trim().ifEmpty { "General" },
                             qty.toIntOrNull() ?: 0,
-                            reorder.toIntOrNull() ?: 2,
+                            preservedReorder,
                             previewCostUsd,
                             previewSellUsd
                         )

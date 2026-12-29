@@ -951,9 +951,13 @@ fun DashboardScreen(
                                     onDone = { submitExchangeRate() }
                                 ),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    unfocusedBorderColor = Color.Transparent
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                                    focusedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.50f),
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    unfocusedLabelColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                    focusedLabelColor = MaterialTheme.colorScheme.primary,
+                                    cursorColor = MaterialTheme.colorScheme.primary
                                 ),
                                 label = { Text("سعر الصرف الحالي") },
                                 suffix = { Text("ج.س") }
