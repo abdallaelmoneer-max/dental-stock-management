@@ -1,0 +1,601 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Helper Primitives ----------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidInviteCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isCompanyOwner(companyId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/companies/$(companyId)) &&
+        get(/databases/$(database)/documents/companies/$(companyId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isActiveMember(companyId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/companies/$(companyId)/members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/companies/$(companyId)/members/$(request.auth.uid)).data.isActive == true;
+    }
+
+    // Any active member of the company (founder or invited admin) has full Admin access
+    function isCompanyAdmin(companyId) {
+      return isCompanyOwner(companyId) || isActiveMember(companyId);
+    }
+
+    // Verified DentStock platform founder super-admin (strictly for licensing & sales console)
+    function isPlatformFounder() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'abdallamoneer31@gmail.com';
+    }
+
+    function isPaidLicenseActive(companyId) {
+      return isValidId(companyId) &&
+        exists(/databases/$(database)/documents/license_registry/$(companyId)) &&
+        get(/databases/$(database)/documents/license_registry/$(companyId)).data.status == 'ACTIVE' &&
+        get(/databases/$(database)/documents/license_registry/$(companyId)).data.planType in ['STANDARD_LIFETIME', 'PRO_LIFETIME', 'CUSTOM_APP'];
+    }
+
+    function canCreateAnotherCompany() {
+      return isPlatformFounder() || (
+        !exists(/databases/$(database)/documents/owner_accounts/$(request.auth.uid)) &&
+        existsAfter(/databases/$(database)/documents/owner_accounts/$(request.auth.uid))
+      ) || (
+        exists(/databases/$(database)/documents/owner_accounts/$(request.auth.uid)) &&
+        isPaidLicenseActive(get(/databases/$(database)/documents/owner_accounts/$(request.auth.uid)).data.primaryCompanyId)
+      );
+    }
+
+    // ---------- Entity Validation Helpers ----------
+    function isValidMembershipIndex(data) {
+      return data.companyId is string && isValidId(data.companyId) &&
+        data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120 &&
+        data.role in ['ADMIN', 'CEO', 'SALESMAN'] &&
+        isValidInviteCode(data.inviteCode) &&
+        data.ceoUid is string && data.ceoUid.size() >= 1 && data.ceoUid.size() <= 128 &&
+        data.isActive is bool &&
+        isValidTimestamp(data.joinedAt);
+    }
+
+    function isValidInviteCodeDoc(data) {
+      return data.companyId is string && isValidId(data.companyId) &&
+        data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120 &&
+        data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        data.isActive is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHexColor(hex) {
+      return hex is string && hex.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
+    function isValidLogoDataUrl(url) {
+      return url is string &&
+        url.size() <= 200000 &&
+        (url == '' || url.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'));
+    }
+
+    function isValidCompany(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        isValidInviteCode(data.inviteCode) &&
+        data.exchangeRate is number && data.exchangeRate > 0 && data.exchangeRate <= 1000000 &&
+        data.currency == 'SDG' &&
+        data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        (!('logoDataUrl' in data) || data.logoDataUrl == null || isValidLogoDataUrl(data.logoDataUrl)) &&
+        (!('primaryColorHex' in data) || data.primaryColorHex == null || data.primaryColorHex == '' || isValidHexColor(data.primaryColorHex)) &&
+        (!('accentColorHex' in data) || data.accentColorHex == null || data.accentColorHex == '' || isValidHexColor(data.accentColorHex)) &&
+        (!('bankakAccountNumber' in data) || data.bankakAccountNumber == null || (data.bankakAccountNumber is string && data.bankakAccountNumber.size() <= 60)) &&
+        (!('bankakAccountName' in data) || data.bankakAccountName == null || (data.bankakAccountName is string && data.bankakAccountName.size() <= 120)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMember(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.email is string && data.email.size() <= 180 &&
+        data.role in ['ADMIN', 'CEO', 'SALESMAN'] &&
+        data.isActive is bool &&
+        isValidInviteCode(data.inviteCode) &&
+        isValidTimestamp(data.joinedAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidProduct(data) {
+      return data.code is string && isValidId(data.code) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+        data.manualQty is int && data.manualQty >= 0 && data.manualQty <= 10000000 &&
+        data.soldQty is int && data.soldQty >= 0 && data.soldQty <= 10000000 &&
+        data.reorderLevel is int && data.reorderLevel >= 0 && data.reorderLevel <= 1000000 &&
+        data.sellSdg is number && data.sellSdg >= 0 && data.sellSdg <= 1000000000 &&
+        (!('sellUsd' in data) || data.sellUsd == null || (data.sellUsd is number && data.sellUsd >= 0 && data.sellUsd <= 100000000)) &&
+        data.ceoUid is string && data.ceoUid.size() >= 1 && data.ceoUid.size() <= 128 &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidProductCost(data) {
+      return data.code is string && isValidId(data.code) &&
+        data.costEgp is number && data.costEgp >= 0 && data.costEgp <= 100000000 &&
+        (!('costUsd' in data) || data.costUsd == null || (data.costUsd is number && data.costUsd >= 0 && data.costUsd <= 100000000)) &&
+        data.ceoUid is string && data.ceoUid.size() >= 1 && data.ceoUid.size() <= 128 &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCustomer(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 300)) &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.ceoUid is string && data.ceoUid.size() >= 1 && data.ceoUid.size() <= 128 &&
+        data.isDeleted is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCustomerPayment(data) {
+      return data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 160 &&
+        data.amountUsd is number && data.amountUsd > 0 && data.amountUsd <= 100000000 &&
+        data.amountSdg is number && data.amountSdg >= 0 && data.amountSdg <= 100000000000 &&
+        data.paymentCurrency in ['USD', 'SDG'] &&
+        data.exchangeRateUsed is number && data.exchangeRateUsed > 0 && data.exchangeRateUsed <= 10000000 &&
+        data.method is string && data.method.size() >= 1 && data.method.size() <= 40 &&
+        data.date is string && data.date.size() >= 4 && data.date.size() <= 20 &&
+        (!('invoiceNo' in data) || data.invoiceNo == null || (data.invoiceNo is string && data.invoiceNo.size() <= 40)) &&
+        (!('bankakRef' in data) || data.bankakRef == null || (data.bankakRef is string && data.bankakRef.size() <= 80)) &&
+        (!('note' in data) || data.note == null || (data.note is string && data.note.size() <= 300)) &&
+        data.ceoUid is string && data.ceoUid.size() >= 1 && data.ceoUid.size() <= 128 &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidInvoice(data) {
+      return data.invoiceNo is string && data.invoiceNo.size() >= 1 && data.invoiceNo.size() <= 40 &&
+        data.date is string && data.date.size() >= 4 && data.date.size() <= 20 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 160 &&
+        data.paymentStatus is string && data.paymentStatus.size() >= 1 && data.paymentStatus.size() <= 40 &&
+        data.discountSdg is number && data.discountSdg >= 0 && data.discountSdg <= 1000000000 &&
+        data.exchangeRateSnapshot is number && data.exchangeRateSnapshot > 0 && data.exchangeRateSnapshot <= 10000000 &&
+        data.invoiceType in ['FINAL', 'PROFORMA'] &&
+        data.lines is list && data.lines.size() >= 1 && data.lines.size() <= 200 &&
+        data.lines[0] is map &&
+        data.subtotalSdg is number && data.subtotalSdg >= 0 && data.subtotalSdg <= 100000000000 &&
+        data.netTotalSdg is number && data.netTotalSdg >= 0 && data.netTotalSdg <= 100000000000 &&
+        (!('subtotalUsd' in data) || data.subtotalUsd == null || (data.subtotalUsd is number && data.subtotalUsd >= 0 && data.subtotalUsd <= 100000000)) &&
+        (!('discountUsd' in data) || data.discountUsd == null || (data.discountUsd is number && data.discountUsd >= 0 && data.discountUsd <= 100000000)) &&
+        (!('netTotalUsd' in data) || data.netTotalUsd == null || (data.netTotalUsd is number && data.netTotalUsd >= 0 && data.netTotalUsd <= 100000000)) &&
+        (!('paidAmountUsd' in data) || data.paidAmountUsd == null || (data.paidAmountUsd is number && data.paidAmountUsd >= 0 && data.paidAmountUsd <= 100000000)) &&
+        (!('paidAmountSdg' in data) || data.paidAmountSdg == null || (data.paidAmountSdg is number && data.paidAmountSdg >= 0 && data.paidAmountSdg <= 100000000000)) &&
+        (!('bankakRef' in data) || data.bankakRef == null || (data.bankakRef is string && data.bankakRef.size() <= 80)) &&
+        (!('customerPhone' in data) || data.customerPhone == null || (data.customerPhone is string && data.customerPhone.size() <= 40)) &&
+        data.companyId is string && isValidId(data.companyId) &&
+        data.ceoUid is string && data.ceoUid.size() >= 1 && data.ceoUid.size() <= 128 &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
+        data.isDeleted is bool &&
+        (!('deletedAt' in data) || data.deletedAt == null || isValidTimestamp(data.deletedAt)) &&
+        (!('deletedByUid' in data) || data.deletedByUid == null || (data.deletedByUid is string && data.deletedByUid.size() <= 128)) &&
+        (!('deletedByName' in data) || data.deletedByName == null || (data.deletedByName is string && data.deletedByName.size() <= 120)) &&
+        (!('restoredAt' in data) || data.restoredAt == null || isValidTimestamp(data.restoredAt)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidInvoiceCost(data) {
+      return data.totalCostSdg is number && data.totalCostSdg >= 0 && data.totalCostSdg <= 100000000000 &&
+        data.netProfitSdg is number && data.netProfitSdg >= -100000000000 && data.netProfitSdg <= 100000000000 &&
+        data.ceoUid is string && data.ceoUid.size() >= 1 && data.ceoUid.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLicenseRecord(data) {
+      return data.companyId is string && isValidId(data.companyId) &&
+        data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120 &&
+        data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        data.ownerEmail is string && data.ownerEmail.size() <= 180 &&
+        data.ownerName is string && data.ownerName.size() <= 120 &&
+        data.status in ['TRIAL', 'ACTIVE', 'LOCKED'] &&
+        data.planType in ['TRIAL', 'STANDARD_LIFETIME', 'PRO_LIFETIME', 'CUSTOM_APP'] &&
+        data.trialEndsAt is timestamp &&
+        (!('activatedAt' in data) || data.activatedAt == null || data.activatedAt is timestamp) &&
+        (!('bankakRef' in data) || data.bankakRef == null || (data.bankakRef is string && data.bankakRef.size() <= 80)) &&
+        (!('amountPaidSdg' in data) || data.amountPaidSdg == null || (data.amountPaidSdg is number && data.amountPaidSdg >= 0)) &&
+        (!('amountPaidUsd' in data) || data.amountPaidUsd == null || (data.amountPaidUsd is number && data.amountPaidUsd >= 0)) &&
+        (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 500)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // ---------- 1. User's Company Membership Index ----------
+    match /user_memberships/{userId}/companies/{companyId} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(companyId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) && isValidId(companyId) &&
+        request.auth.uid == userId &&
+        incoming().keys().hasAll(['companyId', 'companyName', 'role', 'inviteCode', 'ceoUid', 'isActive', 'joinedAt']) &&
+        incoming().keys().hasOnly(['companyId', 'companyName', 'role', 'inviteCode', 'ceoUid', 'isActive', 'joinedAt']) &&
+        incoming().companyId == companyId &&
+        isValidMembershipIndex(incoming()) &&
+        existsAfter(/databases/$(database)/documents/companies/$(companyId)/members/$(userId)) &&
+        getAfter(/databases/$(database)/documents/companies/$(companyId)/members/$(userId)).data.role == incoming().role &&
+        getAfter(/databases/$(database)/documents/companies/$(companyId)).data.ownerUid == incoming().ceoUid;
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) && isValidId(companyId) &&
+        isValidMembershipIndex(incoming()) &&
+        (existing().ceoUid == request.auth.uid || (request.auth.uid == userId && isCompanyAdmin(companyId))) &&
+        incoming().companyId == existing().companyId &&
+        incoming().role == existing().role &&
+        incoming().ceoUid == existing().ceoUid &&
+        incoming().joinedAt == existing().joinedAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'isActive']);
+
+      allow delete: if false;
+    }
+
+    // ---------- 2. Non-Enumerable Invite Codes ----------
+    match /invite_codes/{code} {
+      allow get: if isSignedIn() && isValidInviteCode(code);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidInviteCode(code) &&
+        incoming().keys().hasAll(['companyId', 'companyName', 'ownerUid', 'isActive', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['companyId', 'companyName', 'ownerUid', 'isActive', 'createdAt', 'updatedAt']) &&
+        isValidInviteCodeDoc(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        existsAfter(/databases/$(database)/documents/companies/$(incoming().companyId)) &&
+        getAfter(/databases/$(database)/documents/companies/$(incoming().companyId)).data.ownerUid == request.auth.uid;
+
+      allow update: if isSignedIn() &&
+        isValidInviteCode(code) &&
+        isValidInviteCodeDoc(incoming()) &&
+        (existing().ownerUid == request.auth.uid || isActiveMember(existing().companyId)) &&
+        incoming().companyId == existing().companyId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'isActive', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // ---------- 3. Companies / Branches ----------
+    match /companies/{companyId} {
+      allow get: if isSignedIn() && isValidId(companyId) && isCompanyAdmin(companyId);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidId(companyId) &&
+        incoming().keys().hasAll(['name', 'inviteCode', 'exchangeRate', 'currency', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'name', 'inviteCode', 'exchangeRate', 'currency', 'ownerUid',
+          'logoDataUrl', 'primaryColorHex', 'accentColorHex',
+          'bankakAccountNumber', 'bankakAccountName', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidCompany(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        canCreateAnotherCompany();
+
+      allow update: if isSignedIn() &&
+        isValidId(companyId) &&
+        isValidCompany(incoming()) &&
+        isCompanyAdmin(companyId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().currency == existing().currency &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'exchangeRate', 'inviteCode',
+          'logoDataUrl', 'primaryColorHex', 'accentColorHex',
+          'bankakAccountNumber', 'bankakAccountName', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+
+      // ---------- 3a. Shared Admin Team Members ----------
+      match /members/{memberUid} {
+        allow get: if isSignedIn() && isValidId(companyId) && isValidId(memberUid) &&
+          (request.auth.uid == memberUid || isCompanyAdmin(companyId));
+        allow list: if isSignedIn() && isCompanyAdmin(companyId);
+
+        allow create: if isSignedIn() &&
+          isValidId(companyId) && isValidId(memberUid) &&
+          request.auth.uid == memberUid &&
+          incoming().keys().hasAll(['uid', 'displayName', 'email', 'role', 'isActive', 'inviteCode', 'joinedAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['uid', 'displayName', 'email', 'role', 'isActive', 'inviteCode', 'joinedAt', 'updatedAt']) &&
+          incoming().uid == memberUid &&
+          incoming().isActive == true &&
+          isValidMember(incoming()) &&
+          (
+            // Branch 1: Founding admin registers on company creation
+            (incoming().role in ['ADMIN', 'CEO'] &&
+              existsAfter(/databases/$(database)/documents/companies/$(companyId)) &&
+              getAfter(/databases/$(database)/documents/companies/$(companyId)).data.ownerUid == request.auth.uid) ||
+            // Branch 2: Invited co-admin joins with an active 6-character company invite code
+            (incoming().role == 'ADMIN' &&
+              exists(/databases/$(database)/documents/invite_codes/$(incoming().inviteCode)) &&
+              get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCode)).data.companyId == companyId &&
+              get(/databases/$(database)/documents/invite_codes/$(incoming().inviteCode)).data.isActive == true)
+          );
+
+        // Only the founding owner can activate/deactivate other admins (prevents mutual lockout)
+        allow update: if isSignedIn() &&
+          isValidId(companyId) && isValidId(memberUid) &&
+          isValidMember(incoming()) &&
+          isCompanyOwner(companyId) &&
+          incoming().uid == existing().uid &&
+          incoming().role == existing().role &&
+          incoming().email == existing().email &&
+          incoming().inviteCode == existing().inviteCode &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['isActive', 'displayName', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      // ---------- 3b. Products (Full CRUD for all active Admins) ----------
+      match /products/{code} {
+        allow get: if isSignedIn() && isValidId(companyId) && isValidId(code) && isCompanyAdmin(companyId);
+        allow list: if isSignedIn() && isCompanyAdmin(companyId);
+
+        allow create: if isSignedIn() &&
+          isValidId(companyId) && isValidId(code) &&
+          incoming().keys().hasAll(['code', 'name', 'category', 'manualQty', 'soldQty', 'reorderLevel', 'sellSdg', 'ceoUid', 'updatedAt']) &&
+          incoming().keys().hasOnly(['code', 'name', 'category', 'manualQty', 'soldQty', 'reorderLevel', 'sellSdg', 'sellUsd', 'ceoUid', 'updatedAt']) &&
+          incoming().code == code &&
+          isValidProduct(incoming()) &&
+          isCompanyAdmin(companyId) &&
+          incoming().ceoUid == get(/databases/$(database)/documents/companies/$(companyId)).data.ownerUid;
+
+        allow update: if isSignedIn() &&
+          isValidId(companyId) && isValidId(code) &&
+          isValidProduct(incoming()) &&
+          isCompanyAdmin(companyId) &&
+          incoming().code == existing().code &&
+          incoming().ceoUid == existing().ceoUid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'manualQty', 'soldQty', 'reorderLevel', 'sellSdg', 'sellUsd', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(companyId) && isValidId(code) && isCompanyAdmin(companyId);
+      }
+
+      // ---------- 3c. Product Costs (Full CRUD for all active Admins) ----------
+      match /product_costs/{code} {
+        allow get: if isSignedIn() && isValidId(companyId) && isValidId(code) && isCompanyAdmin(companyId);
+        allow list: if isSignedIn() && isCompanyAdmin(companyId);
+
+        allow create: if isSignedIn() &&
+          isValidId(companyId) && isValidId(code) &&
+          incoming().keys().hasAll(['code', 'costEgp', 'ceoUid', 'updatedAt']) &&
+          incoming().keys().hasOnly(['code', 'costEgp', 'costUsd', 'ceoUid', 'updatedAt']) &&
+          incoming().code == code &&
+          isValidProductCost(incoming()) &&
+          isCompanyAdmin(companyId) &&
+          incoming().ceoUid == get(/databases/$(database)/documents/companies/$(companyId)).data.ownerUid;
+
+        allow update: if isSignedIn() &&
+          isValidId(companyId) && isValidId(code) &&
+          isValidProductCost(incoming()) &&
+          isCompanyAdmin(companyId) &&
+          incoming().code == existing().code &&
+          incoming().ceoUid == existing().ceoUid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['costEgp', 'costUsd', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(companyId) && isValidId(code) && isCompanyAdmin(companyId);
+      }
+
+      // ---------- 3d. Customers Directory (Full CRUD for all active Admins) ----------
+      match /customers/{customerId} {
+        allow get: if isSignedIn() && isValidId(companyId) && isValidId(customerId) && isCompanyAdmin(companyId);
+        allow list: if isSignedIn() && isCompanyAdmin(companyId);
+
+        allow create: if isSignedIn() &&
+          isValidId(companyId) && isValidId(customerId) &&
+          incoming().keys().hasAll(['name', 'createdByUid', 'ceoUid', 'isDeleted', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['name', 'phone', 'notes', 'createdByUid', 'ceoUid', 'isDeleted', 'createdAt', 'updatedAt']) &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().isDeleted == false &&
+          isValidCustomer(incoming()) &&
+          isCompanyAdmin(companyId) &&
+          incoming().ceoUid == get(/databases/$(database)/documents/companies/$(companyId)).data.ownerUid;
+
+        allow update: if isSignedIn() &&
+          isValidId(companyId) && isValidId(customerId) &&
+          isValidCustomer(incoming()) &&
+          isCompanyAdmin(companyId) &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().ceoUid == existing().ceoUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'notes', 'isDeleted', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(companyId) && isValidId(customerId) && isCompanyAdmin(companyId);
+      }
+
+      // ---------- 3d2. Customer Payments Ledger (USD-anchored credit settlements & Bankak refs) ----------
+      match /customer_payments/{paymentId} {
+        allow get: if isSignedIn() && isValidId(companyId) && isValidId(paymentId) && isCompanyAdmin(companyId);
+        allow list: if isSignedIn() && isCompanyAdmin(companyId);
+
+        allow create: if isSignedIn() &&
+          isValidId(companyId) && isValidId(paymentId) &&
+          incoming().keys().hasAll([
+            'customerName', 'amountUsd', 'amountSdg', 'paymentCurrency',
+            'exchangeRateUsed', 'method', 'date', 'ceoUid', 'createdByUid', 'createdByName', 'createdAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'customerName', 'invoiceNo', 'amountUsd', 'amountSdg', 'paymentCurrency',
+            'exchangeRateUsed', 'method', 'bankakRef', 'date', 'note',
+            'ceoUid', 'createdByUid', 'createdByName', 'createdAt'
+          ]) &&
+          incoming().createdByUid == request.auth.uid &&
+          isValidCustomerPayment(incoming()) &&
+          isCompanyAdmin(companyId) &&
+          incoming().ceoUid == get(/databases/$(database)/documents/companies/$(companyId)).data.ownerUid;
+
+        allow delete: if isSignedIn() && isValidId(companyId) && isValidId(paymentId) && isCompanyAdmin(companyId);
+        allow update: if false;
+      }
+
+      // ---------- 3e. Invoices & Soft-Delete Archive (All active Admins) ----------
+      match /invoices/{invoiceId} {
+        allow get: if isSignedIn() && isValidId(companyId) && isValidId(invoiceId) && isCompanyAdmin(companyId);
+        allow list: if isSignedIn() && isCompanyAdmin(companyId);
+
+        allow create: if isSignedIn() &&
+          isValidId(companyId) && isValidId(invoiceId) &&
+          incoming().keys().hasAll([
+            'invoiceNo', 'date', 'customerName', 'paymentStatus', 'discountSdg',
+            'exchangeRateSnapshot', 'invoiceType', 'lines', 'subtotalSdg', 'netTotalSdg',
+            'companyId', 'ceoUid', 'createdByUid', 'createdByName', 'isDeleted', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'invoiceNo', 'date', 'customerName', 'customerPhone', 'paymentStatus', 'discountSdg',
+            'exchangeRateSnapshot', 'invoiceType', 'lines', 'subtotalSdg', 'netTotalSdg',
+            'subtotalUsd', 'discountUsd', 'netTotalUsd', 'paidAmountUsd', 'paidAmountSdg', 'bankakRef',
+            'companyId', 'ceoUid', 'createdByUid', 'createdByName', 'isDeleted', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().companyId == companyId &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().isDeleted == false &&
+          isValidInvoice(incoming()) &&
+          isCompanyAdmin(companyId) &&
+          incoming().ceoUid == get(/databases/$(database)/documents/companies/$(companyId)).data.ownerUid;
+
+        allow update: if isSignedIn() &&
+          isValidId(companyId) && isValidId(invoiceId) &&
+          isValidInvoice(incoming()) &&
+          isCompanyAdmin(companyId) &&
+          incoming().companyId == existing().companyId &&
+          incoming().ceoUid == existing().ceoUid &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'invoiceNo', 'date', 'paymentStatus', 'invoiceType',
+            'paidAmountUsd', 'paidAmountSdg', 'bankakRef', 'customerPhone',
+            'isDeleted', 'deletedAt', 'deletedByUid', 'deletedByName', 'restoredAt', 'updatedAt'
+          ]);
+
+        // Active company admins can permanently delete invoices (app restores stock inside a transaction)
+        allow delete: if isSignedIn() && isValidId(companyId) && isValidId(invoiceId) && isCompanyAdmin(companyId);
+      }
+
+      // ---------- 3f. Invoice Cost Snapshots (All active Admins) ----------
+      match /invoice_costs/{invoiceId} {
+        allow get: if isSignedIn() && isValidId(companyId) && isValidId(invoiceId) && isCompanyAdmin(companyId);
+        allow list: if isSignedIn() && isCompanyAdmin(companyId);
+
+        allow create: if isSignedIn() &&
+          isValidId(companyId) && isValidId(invoiceId) &&
+          incoming().keys().hasAll(['totalCostSdg', 'netProfitSdg', 'ceoUid', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['totalCostSdg', 'netProfitSdg', 'ceoUid', 'createdAt', 'updatedAt']) &&
+          isValidInvoiceCost(incoming()) &&
+          isCompanyAdmin(companyId) &&
+          incoming().ceoUid == get(/databases/$(database)/documents/companies/$(companyId)).data.ownerUid;
+
+        allow update: if isSignedIn() &&
+          isValidId(companyId) && isValidId(invoiceId) &&
+          isValidInvoiceCost(incoming()) &&
+          isCompanyAdmin(companyId) &&
+          incoming().ceoUid == existing().ceoUid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['totalCostSdg', 'netProfitSdg', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(companyId) && isValidId(invoiceId) && isCompanyAdmin(companyId);
+      }
+    }
+
+    // ---------- 4. Isolated License & Sales Registry (Zero-Trust: NO access to private company data) ----------
+    match /license_registry/{companyId} {
+      allow get: if isSignedIn() && isValidId(companyId) && (isPlatformFounder() || isCompanyAdmin(companyId));
+      allow list: if isPlatformFounder();
+
+      // New company registers strictly once as a 14-day TRIAL (never self-ACTIVE)
+      allow create: if isSignedIn() && isValidId(companyId) &&
+        incoming().keys().hasAll([
+          'companyId', 'companyName', 'ownerUid', 'ownerEmail', 'ownerName',
+          'status', 'planType', 'trialEndsAt', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'companyId', 'companyName', 'ownerUid', 'ownerEmail', 'ownerName',
+          'status', 'planType', 'trialEndsAt', 'activatedAt', 'bankakRef',
+          'amountPaidSdg', 'amountPaidUsd', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidLicenseRecord(incoming()) &&
+        incoming().companyId == companyId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().status == 'TRIAL' &&
+        incoming().planType == 'TRIAL' &&
+        incoming().trialEndsAt <= request.time + duration.value(15, 'd');
+
+      // Only verified DentStock founder can activate lifetime, extend trials, or lock/unlock
+      allow update: if isSignedIn() && isValidId(companyId) && isValidLicenseRecord(incoming()) && (
+        isPlatformFounder() ||
+        (
+          isCompanyAdmin(companyId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'updatedAt'])
+        )
+      );
+
+      allow delete: if false;
+    }
+
+    // ---------- 5. Platform Sales Configuration (Founder WhatsApp number, Bankak note, pricing) ----------
+    match /platform_config/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if isPlatformFounder();
+      allow create, update: if isPlatformFounder() && isValidId(configId);
+      allow delete: if false;
+    }
+
+    // ---------- 6. Owner Account Quota Index (1 company per email until paid subscription is ACTIVE) ----------
+    match /owner_accounts/{ownerUid} {
+      allow get: if isSignedIn() && isValidId(ownerUid) && (request.auth.uid == ownerUid || isPlatformFounder());
+      allow list: if isPlatformFounder();
+
+      allow create: if isSignedIn() &&
+        isValidId(ownerUid) &&
+        request.auth.uid == ownerUid &&
+        incoming().keys().hasAll(['ownerUid', 'ownerEmail', 'primaryCompanyId', 'createdAt']) &&
+        incoming().keys().hasOnly(['ownerUid', 'ownerEmail', 'primaryCompanyId', 'createdAt']) &&
+        incoming().ownerUid == ownerUid &&
+        incoming().ownerEmail is string && incoming().ownerEmail.size() <= 180 &&
+        incoming().primaryCompanyId is string && isValidId(incoming().primaryCompanyId) &&
+        isValidTimestamp(incoming().createdAt) &&
+        existsAfter(/databases/$(database)/documents/companies/$(incoming().primaryCompanyId)) &&
+        getAfter(/databases/$(database)/documents/companies/$(incoming().primaryCompanyId)).data.ownerUid == request.auth.uid;
+
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

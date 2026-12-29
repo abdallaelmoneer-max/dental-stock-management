@@ -1,0 +1,286 @@
+package com.example.data
+
+import java.text.NumberFormat
+import java.util.Locale
+
+const val FOUNDER_EMAIL = "abdallamoneer31@gmail.com"
+const val DEFAULT_USD_RATE = 2600.0
+const val TRIAL_DURATION_DAYS = 14L
+
+data class Product(
+    val code: String,
+    val name: String,
+    val category: String,
+    val manualQty: Int,
+    val soldQty: Int,
+    val reorderLevel: Int,
+    val costEgp: Double,
+    val sellSdg: Double,
+    val costUsd: Double = costEgp,
+    val sellUsd: Double = 0.0
+) {
+    val currentQty: Int get() = (manualQty - soldQty).coerceAtLeast(0)
+    val effectiveCostUsd: Double get() = if (costUsd > 0.0) costUsd else costEgp
+
+    fun effectiveSellUsd(rate: Double): Double = when {
+        sellUsd > 0.0 -> sellUsd
+        rate > 0.0 -> sellSdg / rate
+        else -> 0.0
+    }
+
+    fun effectiveSellSdg(rate: Double): Double = when {
+        sellUsd > 0.0 && rate > 0.0 -> sellUsd * rate
+        else -> sellSdg
+    }
+
+    fun costSdg(rate: Double): Double = effectiveCostUsd * rate
+    fun unitProfitUsd(rate: Double): Double = effectiveSellUsd(rate) - effectiveCostUsd
+    fun unitProfitSdg(rate: Double): Double = effectiveSellSdg(rate) - costSdg(rate)
+    fun totalCostUsd(): Double = currentQty * effectiveCostUsd
+    fun totalRetailUsd(rate: Double): Double = currentQty * effectiveSellUsd(rate)
+    fun totalCostSdg(rate: Double): Double = currentQty * costSdg(rate)
+    fun totalRetailSdg(rate: Double): Double = currentQty * effectiveSellSdg(rate)
+    val totalRetailSdg: Double get() = currentQty * sellSdg
+
+    val stockStatus: String
+        get() = when {
+            currentQty <= 0 -> STATUS_OUT
+            currentQty <= reorderLevel -> STATUS_LOW
+            else -> STATUS_IN
+        }
+
+    companion object {
+        const val STATUS_ALL = "الكل"
+        const val STATUS_IN = "متوفر"
+        const val STATUS_LOW = "منخفض"
+        const val STATUS_OUT = "منتهي"
+    }
+}
+
+data class CartItem(
+    val product: Product,
+    val qty: Int
+)
+
+data class InvoiceLine(
+    val code: String,
+    val name: String,
+    val qty: Int,
+    val unitSellSdg: Double,
+    val unitCostSdg: Double,
+    val unitSellUsd: Double = 0.0,
+    val unitCostUsd: Double = 0.0
+) {
+    val lineTotalSdg: Double get() = qty * unitSellSdg
+    val lineCostSdg: Double get() = qty * unitCostSdg
+    fun resolvedUnitSellUsd(rate: Double): Double =
+        if (unitSellUsd > 0.0) unitSellUsd else if (rate > 0.0) unitSellSdg / rate else 0.0
+    fun lineTotalUsd(rate: Double): Double = qty * resolvedUnitSellUsd(rate)
+}
+
+object InvoiceTypes {
+    const val FINAL = "FINAL"
+    const val PROFORMA = "PROFORMA"
+
+    fun labelAr(type: String): String = when (type) {
+        PROFORMA -> "فاتورة مبدئية"
+        else -> "فاتورة مبيعات"
+    }
+}
+
+object InvoiceFilters {
+    const val ALL = "الكل"
+    const val FINAL = "نهائية"
+    const val PROFORMA = "مبدئية"
+    const val ARCHIVE = "المحذوفة"
+    val all = listOf(ALL, FINAL, PROFORMA)
+    val ceoAll = listOf(ALL, FINAL, PROFORMA, ARCHIVE)
+}
+
+data class Invoice(
+    val invoiceNo: String,
+    val date: String,
+    val customerName: String,
+    val paymentStatus: String,
+    val discountSdg: Double,
+    val exchangeRateSnapshot: Double,
+    val invoiceType: String = InvoiceTypes.FINAL,
+    val lines: List<InvoiceLine>,
+    val docId: String = "",
+    val createdByUid: String = "",
+    val createdByName: String = "",
+    val isDeleted: Boolean = false,
+    val deletedAtLabel: String = "",
+    val deletedByName: String = "",
+    val costOverrideSdg: Double? = null,
+    val showFinancials: Boolean = true,
+    val customerPhone: String = "",
+    val subtotalUsd: Double = 0.0,
+    val discountUsd: Double = 0.0,
+    val netTotalUsd: Double = 0.0,
+    val paidAmountUsd: Double = 0.0,
+    val paidAmountSdg: Double = 0.0,
+    val bankakRef: String = ""
+) {
+    val isProforma: Boolean get() = invoiceType == InvoiceTypes.PROFORMA
+    val isFinal: Boolean get() = !isProforma
+    val subtotalSdg: Double get() = lines.sumOf { it.lineTotalSdg }
+    val netTotalSdg: Double get() = (subtotalSdg - discountSdg).coerceAtLeast(0.0)
+    val totalCostSdg: Double get() = costOverrideSdg ?: lines.sumOf { it.lineCostSdg }
+    val netProfitSdg: Double get() = netTotalSdg - totalCostSdg
+
+    val effectiveSubtotalUsd: Double
+        get() = if (subtotalUsd > 0.0) subtotalUsd else if (exchangeRateSnapshot > 0.0) subtotalSdg / exchangeRateSnapshot else 0.0
+    val effectiveDiscountUsd: Double
+        get() = if (discountUsd > 0.0 || subtotalUsd > 0.0) discountUsd else if (exchangeRateSnapshot > 0.0) discountSdg / exchangeRateSnapshot else 0.0
+    val effectiveNetTotalUsd: Double
+        get() = if (netTotalUsd > 0.0) netTotalUsd else (effectiveSubtotalUsd - effectiveDiscountUsd).coerceAtLeast(0.0)
+    val netProfitUsd: Double
+        get() = if (exchangeRateSnapshot > 0.0) netProfitSdg / exchangeRateSnapshot else 0.0
+    val remainingUsd: Double
+        get() = if (paymentStatus == PaymentMethods.CREDIT) {
+            (effectiveNetTotalUsd - paidAmountUsd).coerceAtLeast(0.0)
+        } else 0.0
+    fun liveTotalSdg(liveRate: Double): Double =
+        if (liveRate > 0.0) effectiveNetTotalUsd * liveRate else netTotalSdg
+    fun liveRemainingSdg(liveRate: Double): Double =
+        if (liveRate > 0.0) remainingUsd * liveRate else 0.0
+    val equivalentEgp: Double
+        get() = effectiveNetTotalUsd
+}
+
+data class CustomerRecord(
+    val docId: String = "",
+    val name: String = "",
+    val phone: String = "",
+    val notes: String = ""
+)
+
+data class CustomerPayment(
+    val docId: String = "",
+    val customerName: String = "",
+    val invoiceNo: String = "",
+    val amountUsd: Double = 0.0,
+    val amountSdg: Double = 0.0,
+    val paymentCurrency: String = "SDG",
+    val exchangeRateUsed: Double = DEFAULT_USD_RATE,
+    val method: String = PaymentMethods.BANKAK,
+    val bankakRef: String = "",
+    val date: String = "",
+    val note: String = "",
+    val createdByName: String = ""
+)
+
+data class CustomerDebtSummary(
+    val customerName: String,
+    val phone: String,
+    val totalCreditUsd: Double,
+    val initialPaidOnCreditUsd: Double,
+    val ledgerPaidUsd: Double,
+    val creditInvoicesCount: Int,
+    val payments: List<CustomerPayment>
+) {
+    val totalPaidUsd: Double get() = initialPaidOnCreditUsd + ledgerPaidUsd
+    val remainingUsd: Double get() = (totalCreditUsd - totalPaidUsd).coerceAtLeast(0.0)
+    val hasDebt: Boolean get() = remainingUsd > 0.01
+    fun remainingSdg(liveRate: Double): Double = remainingUsd * liveRate
+}
+
+sealed class ConvertProformaResult {
+    data class Success(val newInvoiceNo: String) : ConvertProformaResult()
+    data class InsufficientStock(val message: String) : ConvertProformaResult()
+    data class NotFound(val invoiceNo: String) : ConvertProformaResult()
+}
+
+enum class AppTab(val labelAr: String) {
+    DASHBOARD("الرئيسية"),
+    NEW_SALE("فاتورة جديدة"),
+    INVENTORY("المخزون"),
+    INVOICES("الفواتير")
+}
+
+object PaymentMethods {
+    const val CASH = "نقدي"
+    const val BANKAK = "بنكك"
+    const val CREDIT = "آجل"
+    val all = listOf(CASH, BANKAK, CREDIT)
+}
+
+object LicenseStatus {
+    const val TRIAL = "TRIAL"
+    const val ACTIVE = "ACTIVE"
+    const val LOCKED = "LOCKED"
+    const val EXPIRED = "EXPIRED"
+
+    fun labelAr(status: String): String = when (status) {
+        ACTIVE -> "مفعّل مدى الحياة"
+        LOCKED -> "مغلق إدارياً"
+        EXPIRED -> "انتهت التجربة"
+        else -> "تجربة مجانية"
+    }
+}
+
+object LicensePlans {
+    const val TRIAL = "TRIAL"
+    const val STANDARD_LIFETIME = "STANDARD_LIFETIME"
+    const val PRO_LIFETIME = "PRO_LIFETIME"
+    const val CUSTOM_APP = "CUSTOM_APP"
+
+    fun labelAr(plan: String): String = when (plan) {
+        STANDARD_LIFETIME -> "امتلاك دائم (أساسي)"
+        PRO_LIFETIME -> "امتلاك دائم (متقدم)"
+        CUSTOM_APP -> "نسخة مخصصة بهوية الشركة"
+        else -> "تجربة مجانية 14 يوم"
+    }
+
+    val paidPlans = listOf(STANDARD_LIFETIME, PRO_LIFETIME, CUSTOM_APP)
+}
+
+data class LicenseRecord(
+    val companyId: String = "",
+    val companyName: String = "",
+    val ownerUid: String = "",
+    val ownerEmail: String = "",
+    val ownerName: String = "",
+    val status: String = LicenseStatus.TRIAL,
+    val planType: String = LicensePlans.TRIAL,
+    val trialEndsAtMillis: Long = 0L,
+    val activatedAtMillis: Long = 0L,
+    val bankakRef: String = "",
+    val amountPaidSdg: Double = 0.0,
+    val amountPaidUsd: Double = 0.0,
+    val notes: String = ""
+) {
+    val isActiveLifetime: Boolean get() = status == LicenseStatus.ACTIVE
+    val isLockedByAdmin: Boolean get() = status == LicenseStatus.LOCKED
+    fun remainingDays(nowMillis: Long = System.currentTimeMillis()): Long {
+        if (isActiveLifetime || trialEndsAtMillis <= 0L) return TRIAL_DURATION_DAYS
+        val diff = trialEndsAtMillis - nowMillis
+        if (diff <= 0L) return 0L
+        return ((diff + 86_399_999L) / 86_400_000L).coerceAtLeast(1L)
+    }
+    fun isExpiredOrLocked(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (isActiveLifetime) return false
+        if (isLockedByAdmin || status == LicenseStatus.EXPIRED) return true
+        return trialEndsAtMillis > 0L && nowMillis > trialEndsAtMillis
+    }
+}
+
+data class PlatformSalesConfig(
+    val founderWhatsapp: String = "",
+    val bankakAccountInfo: String = "",
+    val pricingNote: String = "امتلاك دائم لمرة واحدة عبر بنكك"
+)
+
+fun fmtNum(value: Double): String =
+    NumberFormat.getNumberInstance(Locale.US).apply {
+        maximumFractionDigits = if (value % 1.0 == 0.0) 0 else 2
+    }.format(value)
+
+fun fmtUsd(value: Double): String {
+    val formatted = NumberFormat.getNumberInstance(Locale.US).apply {
+        minimumFractionDigits = 0
+        maximumFractionDigits = 2
+    }.format(value)
+    return "$$formatted"
+}

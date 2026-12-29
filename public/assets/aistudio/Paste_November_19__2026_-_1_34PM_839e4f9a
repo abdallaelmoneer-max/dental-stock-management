@@ -1,0 +1,1227 @@
+package com.a2dental.supply
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.os.Bundle
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+// ---------- DATA MODELS ----------
+
+data class Product(
+    val code: String,
+    val name: String,
+    val category: String,
+    val manualQty: Int,
+    val soldQty: Int,
+    val reorderLevel: Int,
+    val costEgp: Double,
+    val sellSdg: Double
+) {
+    val currentQty: Int get() = (manualQty - soldQty).coerceAtLeast(0)
+    fun costSdg(rate: Double): Double = costEgp * rate
+    fun unitProfitSdg(rate: Double): Double = sellSdg - costSdg(rate)
+    fun totalCostSdg(rate: Double): Double = currentQty * costSdg(rate)
+    val totalRetailSdg: Double get() = currentQty * sellSdg
+    val stockStatus: String
+        get() = when {
+            currentQty <= 0 -> "منتهي"
+            currentQty <= reorderLevel -> "منخفض"
+            else -> "متوفر"
+        }
+}
+
+data class CartItem(
+    val product: Product,
+    val qty: Int
+)
+
+data class InvoiceLine(
+    val code: String,
+    val name: String,
+    val qty: Int,
+    val unitSellSdg: Double,
+    val unitCostSdg: Double
+) {
+    val lineTotalSdg: Double get() = qty * unitSellSdg
+    val lineCostSdg: Double get() = qty * unitCostSdg
+}
+
+data class Invoice(
+    val invoiceNo: String,
+    val date: String,
+    val customerName: String,
+    val paymentStatus: String,
+    val discountSdg: Double,
+    val exchangeRateSnapshot: Double,
+    val lines: List<InvoiceLine>
+) {
+    val subtotalSdg: Double get() = lines.sumOf { it.lineTotalSdg }
+    val netTotalSdg: Double get() = (subtotalSdg - discountSdg).coerceAtLeast(0.0)
+    val totalCostSdg: Double get() = lines.sumOf { it.lineCostSdg }
+    val netProfitSdg: Double get() = netTotalSdg - totalCostSdg
+    val equivalentEgp: Double
+        get() = if (exchangeRateSnapshot > 0) netTotalSdg / exchangeRateSnapshot else 0.0
+}
+
+// ---------- SQLITE DATABASE WITH ALL 78 SEEDED ITEMS ----------
+
+class A2DatabaseHelper(context: Context) :
+    SQLiteOpenHelper(context, "a2_dental_supply.db", null, 1) {
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE settings (key TEXT PRIMARY KEY, value REAL)")
+        db.execSQL("INSERT INTO settings VALUES ('exchange_rate', 112.50)")
+
+        db.execSQL("CREATE TABLE customers (name TEXT PRIMARY KEY)")
+        listOf(
+            "د. أسامة العوض",
+            "د. خالد المصطفى",
+            "مجمع الفيروز الطبي",
+            "د. مروة طارق"
+        ).forEach { name ->
+            db.execSQL("INSERT INTO customers VALUES (?)", arrayOf(name))
+        }
+
+        db.execSQL(
+            """
+            CREATE TABLE products (
+                code TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                category TEXT NOT NULL,
+                manual_qty INTEGER NOT NULL,
+                reorder_level INTEGER NOT NULL,
+                cost_egp REAL NOT NULL,
+                sell_sdg REAL NOT NULL
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE invoices (
+                seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                invoice_no TEXT UNIQUE NOT NULL,
+                date TEXT NOT NULL,
+                customer_name TEXT NOT NULL,
+                payment_status TEXT NOT NULL,
+                discount_sdg REAL NOT NULL,
+                exchange_rate REAL NOT NULL
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE invoice_lines (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                invoice_no TEXT NOT NULL,
+                product_code TEXT NOT NULL,
+                product_name TEXT NOT NULL,
+                qty INTEGER NOT NULL,
+                unit_sell_sdg REAL NOT NULL,
+                unit_cost_sdg REAL NOT NULL
+            )
+            """.trimIndent()
+        )
+
+        seedProducts(db)
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+
+    private fun seedProducts(db: SQLiteDatabase) {
+        data class Seed(
+            val code: String, val name: String, val cat: String,
+            val qty: Int, val reorder: Int, val egp: Double, val sdg: Double
+        )
+        val items = listOf(
+            Seed("A2-001", "Alvogel gel", "Surgical & Pharma", 3, 2, 45.0, 12000.0),
+            Seed("A2-002", "Articulating paper", "Accessories", 2, 2, 12.0, 3000.0),
+            Seed("A2-003", "Acid etching", "Restorative", 18, 3, 22.0, 12000.0),
+            Seed("A2-004", "Alginate", "Impression", 1, 2, 140.0, 45000.0),
+            Seed("A2-005", "Anesthesia (Topical)", "Anesthesia", 3, 2, 48.0, 12000.0),
+            Seed("A2-006", "Anesthesia (Carpule)", "Anesthesia", 0, 5, 550.0, 145000.0),
+            Seed("A2-007", "Bond Medental", "Restorative", 9, 3, 250.0, 45000.0),
+            Seed("A2-008", "Bond Any", "Restorative", 2, 2, 385.0, 65000.0),
+            Seed("A2-009", "Bond Brush / Micro brush", "Accessories", 15, 5, 30.0, 10000.0),
+            Seed("A2-010", "Bur white stone", "Burs & Rotary", 0, 5, 15.0, 5000.0),
+            Seed("A2-011", "Bur Endo Z", "Burs & Rotary", 6, 2, 35.0, 7000.0),
+            Seed("A2-012", "Composite Prime", "Restorative", 10, 3, 262.0, 45000.0),
+            Seed("A2-013", "Composite Ruby", "Restorative", 5, 3, 145.0, 25000.0),
+            Seed("A2-014", "Core build-up Charm", "Restorative", 0, 2, 692.5, 115000.0),
+            Seed("A2-015", "Calcium hydroxide powder", "Endodontics", 3, 2, 32.0, 20000.0),
+            Seed("A2-016", "Dental Floss", "Accessories", 5, 2, 28.0, 8000.0),
+            Seed("A2-017", "Dycal Chemical", "Endodontics", 0, 2, 590.0, 100000.0),
+            Seed("A2-018", "Dycal Base-it", "Endodontics", 2, 2, 590.0, 100000.0),
+            Seed("A2-019", "Dycal Urbical / LC", "Endodontics", 2, 2, 305.0, 60000.0),
+            Seed("A2-020", "EDTA", "Endodontics", 9, 3, 68.0, 15000.0),
+            Seed("A2-021", "Eugenol", "Endodontics", 1, 2, 70.0, 17000.0),
+            Seed("A2-022", "Farmacrosol", "Endodontics", 2, 2, 75.0, 18000.0),
+            Seed("A2-023", "Flowable Ruby", "Restorative", 1, 2, 165.0, 28000.0),
+            Seed("A2-024", "Flowable Maxfill", "Restorative", 3, 2, 105.0, 20000.0),
+            Seed("A2-025", "Flowable Hi Fill", "Restorative", 9, 3, 105.0, 20000.0),
+            Seed("A2-026", "Fiber Post", "Endodontics", 9, 3, 85.0, 30000.0),
+            Seed("A2-027", "Metal Post", "Endodontics", 2, 2, 50.0, 15000.0),
+            Seed("A2-028", "GIC 2", "Restorative", 0, 2, 350.0, 80000.0),
+            Seed("A2-029", "Gates Glidden", "Endodontics", 2, 2, 165.0, 30000.0),
+            Seed("A2-030", "Gutta Percha F123", "Endodontics", 4, 2, 105.0, 20000.0),
+            Seed("A2-031", "Gutta Percha F2", "Endodontics", 1, 2, 95.0, 18000.0),
+            Seed("A2-032", "Gutta Percha 15-40", "Endodontics", 3, 2, 95.0, 20000.0),
+            Seed("A2-033", "Gutta Percha 45-80", "Endodontics", 5, 2, 95.0, 20000.0),
+            Seed("A2-034", "Gutta Percha 25.4", "Endodontics", 4, 2, 108.0, 20000.0),
+            Seed("A2-035", "Gutta Percha 25.6", "Endodontics", 5, 2, 108.0, 20000.0),
+            Seed("A2-036", "Gutta Percha 30.4", "Endodontics", 4, 2, 108.0, 20000.0),
+            Seed("A2-037", "Gutta Percha 35.4", "Endodontics", 2, 2, 108.0, 20000.0),
+            Seed("A2-038", "Gutta Percha Solvent", "Endodontics", 4, 2, 64.0, 15000.0),
+            Seed("A2-039", "Handpiece Oil", "Equipment & Care", 2, 2, 130.0, 45000.0),
+            Seed("A2-040", "Irrigation Needle Box", "Disposables", 1, 2, 310.0, 64650.0),
+            Seed("A2-041", "K-Files #6", "Endodontics", 4, 2, 55.0, 12000.0),
+            Seed("A2-042", "K-Files #8", "Endodontics", 4, 2, 55.0, 12000.0),
+            Seed("A2-043", "K-Files #10", "Endodontics", 9, 3, 55.0, 12000.0),
+            Seed("A2-044", "K-Files #20", "Endodontics", 2, 2, 55.0, 12000.0),
+            Seed("A2-045", "K-Files #25", "Endodontics", 3, 2, 55.0, 12000.0),
+            Seed("A2-046", "K-Files 15-40", "Endodontics", 4, 2, 55.0, 12000.0),
+            Seed("A2-047", "K-Files 45-80", "Endodontics", 10, 3, 55.0, 12000.0),
+            Seed("A2-048", "Kit Bleaching", "Cosmetic", 1, 1, 600.0, 120000.0),
+            Seed("A2-049", "Matrix Band", "Restorative", 2, 2, 80.0, 20000.0),
+            Seed("A2-050", "MTA", "Endodontics", 12, 3, 30.0, 12000.0),
+            Seed("A2-051", "Needle Dental", "Disposables", 3, 2, 170.0, 35000.0),
+            Seed("A2-052", "Paper Points 15-40", "Endodontics", 11, 3, 107.0, 20000.0),
+            Seed("A2-053", "Paper Points 45-80", "Endodontics", 5, 2, 107.0, 20000.0),
+            Seed("A2-054", "Paper Points F2", "Endodontics", 1, 2, 100.0, 20000.0),
+            Seed("A2-055", "Paper Points F3", "Endodontics", 1, 2, 100.0, 20000.0),
+            Seed("A2-056", "Paper Points 25.4", "Endodontics", 2, 2, 67.0, 18000.0),
+            Seed("A2-057", "Paper Points 25.6", "Endodontics", 3, 2, 67.0, 18000.0),
+            Seed("A2-058", "Paper Points 30.4", "Endodontics", 1, 2, 67.0, 18000.0),
+            Seed("A2-059", "Paper Points 35.4", "Endodontics", 4, 2, 67.0, 18000.0),
+            Seed("A2-060", "Pouch Sterilization", "Disposables", 1, 2, 25.0, 30000.0),
+            Seed("A2-061", "Polishing Paste", "Restorative", 4, 2, 60.0, 20000.0),
+            Seed("A2-062", "Polishing Strips", "Restorative", 1, 2, 120.0, 22000.0),
+            Seed("A2-063", "Polishing Disc", "Restorative", 3, 3, 130.0, 22000.0),
+            Seed("A2-064", "Retraction Cord", "Restorative", 2, 2, 90.0, 25000.0),
+            Seed("A2-065", "Rotary Files Pieps Gold", "Endodontics", 3, 2, 285.0, 50000.0),
+            Seed("A2-066", "Rotary Files 3M Gold", "Endodontics", 2, 2, 285.0, 50000.0),
+            Seed("A2-067", "Rubber Dam Sheets", "Restorative", 2, 2, 270.0, 60000.0),
+            Seed("A2-068", "Sealer Sealmate", "Endodontics", 4, 2, 635.0, 105000.0),
+            Seed("A2-069", "Silicon Polishers", "Restorative", 1, 2, 110.0, 22000.0),
+            Seed("A2-070", "Spreader", "Endodontics", 2, 2, 55.0, 12000.0),
+            Seed("A2-071", "Suction Tips", "Disposables", 2, 2, 92.0, 20000.0),
+            Seed("A2-072", "Saddle Matrix", "Restorative", 1, 2, 230.0, 40000.0),
+            Seed("A2-073", "Sectional Matrix", "Restorative", 1, 2, 205.0, 35000.0),
+            Seed("A2-074", "TF Files", "Endodontics", 1, 2, 85.0, 18000.0),
+            Seed("A2-075", "Wedges", "Restorative", 2, 2, 145.0, 30000.0),
+            Seed("A2-076", "Wrap Dental", "Disposables", 0, 2, 130.0, 35000.0),
+            Seed("A2-077", "ZOE Powder", "Endodontics", 3, 2, 400.0, 70000.0),
+            Seed("A2-078", "ZOE Power & Liquid", "Endodontics", 1, 2, 450.0, 80000.0)
+        )
+        db.beginTransaction()
+        try {
+            for (item in items) {
+                val cv = ContentValues().apply {
+                    put("code", item.code)
+                    put("name", item.name)
+                    put("category", item.cat)
+                    put("manual_qty", item.qty)
+                    put("reorder_level", item.reorder)
+                    put("cost_egp", item.egp)
+                    put("sell_sdg", item.sdg)
+                }
+                db.insert("products", null, cv)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun getExchangeRate(): Double {
+        readableDatabase.rawQuery("SELECT value FROM settings WHERE key='exchange_rate'", null).use {
+            return if (it.moveToFirst()) it.getDouble(0) else 112.50
+        }
+    }
+
+    fun updateExchangeRate(rate: Double) {
+        val cv = ContentValues().apply { put("value", rate) }
+        writableDatabase.update("settings", cv, "key='exchange_rate'", null)
+    }
+
+    fun getCustomers(): List<String> {
+        val list = mutableListOf<String>()
+        readableDatabase.rawQuery("SELECT name FROM customers ORDER BY rowid ASC", null).use {
+            while (it.moveToNext()) list.add(it.getString(0))
+        }
+        return list
+    }
+
+    fun addCustomer(name: String) {
+        val cv = ContentValues().apply { put("name", name.trim()) }
+        writableDatabase.insertWithOnConflict("customers", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+    }
+
+    fun getProducts(): List<Product> {
+        val sql = """
+            SELECT p.code, p.name, p.category, p.manual_qty,
+                   COALESCE((SELECT SUM(qty) FROM invoice_lines WHERE product_code = p.code), 0) AS sold_qty,
+                   p.reorder_level, p.cost_egp, p.sell_sdg
+            FROM products p
+            ORDER BY p.code ASC
+        """.trimIndent()
+        val list = mutableListOf<Product>()
+        readableDatabase.rawQuery(sql, null).use { c ->
+            while (c.moveToNext()) {
+                list.add(
+                    Product(
+                        code = c.getString(0),
+                        name = c.getString(1),
+                        category = c.getString(2),
+                        manualQty = c.getInt(3),
+                        soldQty = c.getInt(4),
+                        reorderLevel = c.getInt(5),
+                        costEgp = c.getDouble(6),
+                        sellSdg = c.getDouble(7)
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    fun saveOrUpdateProduct(
+        code: String, name: String, category: String,
+        manualQty: Int, reorderLevel: Int, costEgp: Double, sellSdg: Double
+    ) {
+        val cv = ContentValues().apply {
+            put("code", code.trim())
+            put("name", name.trim())
+            put("category", category.trim())
+            put("manual_qty", manualQty)
+            put("reorder_level", reorderLevel)
+            put("cost_egp", costEgp)
+            put("sell_sdg", sellSdg)
+        }
+        writableDatabase.insertWithOnConflict("products", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun createInvoice(
+        customerName: String,
+        paymentStatus: String,
+        discountSdg: Double,
+        exchangeRate: Double,
+        cart: List<CartItem>
+    ): String {
+        val db = writableDatabase
+        var nextNum = 1
+        db.rawQuery("SELECT COUNT(*) + 1 FROM invoices", null).use {
+            if (it.moveToFirst()) nextNum = it.getInt(0)
+        }
+        val invoiceNo = String.format(Locale.US, "INV-%04d", nextNum)
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+        db.beginTransaction()
+        try {
+            val invCv = ContentValues().apply {
+                put("invoice_no", invoiceNo)
+                put("date", today)
+                put("customer_name", customerName)
+                put("payment_status", paymentStatus)
+                put("discount_sdg", discountSdg)
+                put("exchange_rate", exchangeRate)
+            }
+            db.insertOrThrow("invoices", null, invCv)
+
+            for (item in cart) {
+                val lineCv = ContentValues().apply {
+                    put("invoice_no", invoiceNo)
+                    put("product_code", item.product.code)
+                    put("product_name", item.product.name)
+                    put("qty", item.qty)
+                    put("unit_sell_sdg", item.product.sellSdg)
+                    put("unit_cost_sdg", item.product.costSdg(exchangeRate))
+                }
+                db.insertOrThrow("invoice_lines", null, lineCv)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return invoiceNo
+    }
+
+    fun getInvoices(): List<Invoice> {
+        val invoices = mutableListOf<Invoice>()
+        val db = readableDatabase
+        db.rawQuery(
+            "SELECT invoice_no, date, customer_name, payment_status, discount_sdg, exchange_rate FROM invoices ORDER BY seq DESC",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val invNo = c.getString(0)
+                val lines = mutableListOf<InvoiceLine>()
+                db.rawQuery(
+                    "SELECT product_code, product_name, qty, unit_sell_sdg, unit_cost_sdg FROM invoice_lines WHERE invoice_no=?",
+                    arrayOf(invNo)
+                ).use { lc ->
+                    while (lc.moveToNext()) {
+                        lines.add(
+                            InvoiceLine(
+                                code = lc.getString(0),
+                                name = lc.getString(1),
+                                qty = lc.getInt(2),
+                                unitSellSdg = lc.getDouble(3),
+                                unitCostSdg = lc.getDouble(4)
+                            )
+                        )
+                    }
+                }
+                invoices.add(
+                    Invoice(
+                        invoiceNo = invNo,
+                        date = c.getString(1),
+                        customerName = c.getString(2),
+                        paymentStatus = c.getString(3),
+                        discountSdg = c.getDouble(4),
+                        exchangeRateSnapshot = c.getDouble(5),
+                        lines = lines
+                    )
+                )
+            }
+        }
+        return invoices
+    }
+}
+
+// ---------- MAIN ACTIVITY & UI ----------
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val dbHelper = A2DatabaseHelper(this)
+        setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                MaterialTheme(
+                    colorScheme = lightColorScheme(
+                        primary = Color(0xFF0D47A1),
+                        secondary = Color(0xFF00897B),
+                        background = Color(0xFFF4F6FA),
+                        surface = Color.White
+                    )
+                ) {
+                    A2DentalApp(dbHelper)
+                }
+            }
+        }
+    }
+}
+
+fun fmtNum(value: Double): String =
+    NumberFormat.getNumberInstance(Locale.US).apply {
+        maximumFractionDigits = if (value % 1.0 == 0.0) 0 else 2
+    }.format(value)
+
+@Composable
+fun A2LogoBadge(size: Dp = 42.dp) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF0D47A1)),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = this.size.width
+            val h = this.size.height
+            val tooth = Path().apply {
+                moveTo(w * 0.30f, h * 0.18f)
+                cubicTo(w * 0.16f, h * 0.18f, w * 0.14f, h * 0.38f, w * 0.20f, h * 0.54f)
+                lineTo(w * 0.28f, h * 0.82f)
+                lineTo(w * 0.42f, h * 0.64f)
+                lineTo(w * 0.58f, h * 0.64f)
+                lineTo(w * 0.72f, h * 0.82f)
+                lineTo(w * 0.80f, h * 0.54f)
+                cubicTo(w * 0.86f, h * 0.38f, w * 0.84f, h * 0.18f, w * 0.70f, h * 0.18f)
+                close()
+            }
+            drawPath(tooth, color = Color.White.copy(alpha = 0.22f))
+        }
+        Text(
+            text = "A2",
+            color = Color.White,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 16.sp
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun A2DentalApp(db: A2DatabaseHelper) {
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var exchangeRate by remember { mutableDoubleStateOf(db.getExchangeRate()) }
+    var products by remember { mutableStateOf(db.getProducts()) }
+    var customers by remember { mutableStateOf(db.getCustomers()) }
+    var invoices by remember { mutableStateOf(db.getInvoices()) }
+    var activeInvoiceNo by remember { mutableStateOf<String?>(null) }
+
+    fun refreshAll() {
+        exchangeRate = db.getExchangeRate()
+        products = db.getProducts()
+        customers = db.getCustomers()
+        invoices = db.getInvoices()
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        A2LogoBadge()
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                "شركة A2 لمستلزمات ومواد الأسنان",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                color = Color.White
+                            )
+                            Text(
+                                "A2 Dental Material Supply",
+                                fontSize = 11.sp,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0D47A1))
+            )
+        },
+        bottomBar = {
+            NavigationBar(containerColor = Color.White) {
+                NavigationBarItem(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    icon = { Icon(Icons.Default.Home, contentDescription = null) },
+                    label = { Text("الرئيسية") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    icon = { Icon(Icons.Default.ShoppingCart, contentDescription = null) },
+                    label = { Text("بيع جديد") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    icon = { Icon(Icons.Default.List, contentDescription = null) },
+                    label = { Text("المخزون") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
+                    icon = { Icon(Icons.Default.Share, contentDescription = null) },
+                    label = { Text("الفواتير") }
+                )
+            }
+        }
+    ) { padding ->
+        Box(modifier = Modifier.padding(padding).fillMaxSize()) {
+            when (selectedTab) {
+                0 -> DashboardScreen(
+                    exchangeRate = exchangeRate,
+                    products = products,
+                    invoices = invoices,
+                    customers = customers,
+                    onUpdateRate = {
+                        db.updateExchangeRate(it)
+                        refreshAll()
+                    },
+                    onAddCustomer = {
+                        db.addCustomer(it)
+                        refreshAll()
+                    }
+                )
+                1 -> NewSaleScreen(
+                    products = products,
+                    customers = customers,
+                    exchangeRate = exchangeRate,
+                    onAddCustomer = {
+                        db.addCustomer(it)
+                        refreshAll()
+                    },
+                    onSaveInvoice = { cust, pay, disc, cart ->
+                        val invNo = db.createInvoice(cust, pay, disc, exchangeRate, cart)
+                        refreshAll()
+                        activeInvoiceNo = invNo
+                        selectedTab = 3
+                    }
+                )
+                2 -> InventoryScreen(
+                    products = products,
+                    exchangeRate = exchangeRate,
+                    onSaveProduct = { code, name, cat, qty, reorder, egp, sdg ->
+                        db.saveOrUpdateProduct(code, name, cat, qty, reorder, egp, sdg)
+                        refreshAll()
+                    }
+                )
+                3 -> InvoicesScreen(
+                    invoices = invoices,
+                    initialInvoiceNo = activeInvoiceNo
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun DashboardScreen(
+    exchangeRate: Double,
+    products: List<Product>,
+    invoices: List<Invoice>,
+    customers: List<String>,
+    onUpdateRate: (Double) -> Unit,
+    onAddCustomer: (String) -> Unit
+) {
+    val context = LocalContext.current
+    var rateText by remember(exchangeRate) { mutableStateOf(exchangeRate.toString()) }
+    var newCustomer by remember { mutableStateOf("") }
+
+    val totalRetail = products.sumOf { it.totalRetailSdg }
+    val totalCost = products.sumOf { it.totalCostSdg(exchangeRate) }
+    val lowOrOutCount = products.count { it.currentQty <= it.reorderLevel }
+    val realizedSales = invoices.sumOf { it.netTotalSdg }
+    val realizedProfit = invoices.sumOf { it.netProfitSdg }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Exchange Rate Card
+        Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("إعدادات سعر الصرف (ج.س لكل 1 ج.م)", fontWeight = FontWeight.Bold)
+                Text(
+                    "يتغير فقط سعر التكلفة (ج.س)؛ سعر البيع يبقى ثابتاً كما تم إدخاله.",
+                    fontSize = 12.sp,
+                    color = Color.Gray
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = rateText,
+                        onValueChange = { rateText = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        label = { Text("سعر الصرف") }
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = {
+                        val parsed = rateText.toDoubleOrNull()
+                        if (parsed != null && parsed > 0) {
+                            onUpdateRate(parsed)
+                            Toast.makeText(context, "تم تحديث سعر الصرف", Toast.LENGTH_SHORT).show()
+                        }
+                    }) {
+                        Text("تحديث")
+                    }
+                }
+            }
+        }
+
+        // KPI Cards
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            StatCard("قيمة المخزون (بيع)", "${fmtNum(totalRetail)} ج.س", Color(0xFF0D47A1), Modifier.weight(1f))
+            StatCard("قيمة المخزون (تكلفة)", "${fmtNum(totalCost)} ج.س", Color(0xFF37474F), Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            StatCard("إجمالي الأصناف", "${products.size} صنف", Color(0xFF00897B), Modifier.weight(1f))
+            StatCard("منخفض أو منتهي", "$lowOrOutCount صنف", Color(0xFFD32F2F), Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            StatCard("المبيعات المحققة", "${fmtNum(realizedSales)} ج.س", Color(0xFF2E7D32), Modifier.weight(1f))
+            StatCard("صافي ربح المبيعات", "${fmtNum(realizedProfit)} ج.س", Color(0xFF6A1B9A), Modifier.weight(1f))
+        }
+
+        // Customers Quick Manager
+        Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("قائمة العملاء (${customers.size})", fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = newCustomer,
+                        onValueChange = { newCustomer = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        label = { Text("إضافة عميل / عيادة جديدة") }
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = {
+                        if (newCustomer.isNotBlank()) {
+                            onAddCustomer(newCustomer)
+                            newCustomer = ""
+                        }
+                    }) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                    }
+                }
+                customers.forEach { c ->
+                    Text("• $c", fontSize = 14.sp, modifier = Modifier.padding(vertical = 2.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StatCard(title: String, value: String, color: Color, modifier: Modifier = Modifier) {
+    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(12.dp)) {
+            Text(title, fontSize = 12.sp, color = Color.Gray)
+            Spacer(Modifier.height(4.dp))
+            Text(value, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = color)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NewSaleScreen(
+    products: List<Product>,
+    customers: List<String>,
+    exchangeRate: Double,
+    onAddCustomer: (String) -> Unit,
+    onSaveInvoice: (String, String, Double, List<CartItem>) -> Unit
+) {
+    val context = LocalContext.current
+    var selectedCustomer by remember(customers) { mutableStateOf(customers.firstOrNull() ?: "") }
+    var customerExpanded by remember { mutableStateOf(false) }
+    var paymentMethod by remember { mutableStateOf("نقدي") }
+    var discountText by remember { mutableStateOf("0") }
+    var searchQuery by remember { mutableStateOf("") }
+    var cart by remember { mutableStateOf(listOf<CartItem>()) }
+    var showAddCustomerDialog by remember { mutableStateOf(false) }
+
+    val filteredProducts = products.filter {
+        it.name.contains(searchQuery, ignoreCase = true) ||
+                it.code.contains(searchQuery, ignoreCase = true)
+    }
+
+    val subtotal = cart.sumOf { it.product.sellSdg * it.qty }
+    val discount = discountText.toDoubleOrNull() ?: 0.0
+    val netTotal = (subtotal - discount).coerceAtLeast(0.0)
+
+    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Customer & Payment Card
+        Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ExposedDropdownMenuBox(
+                        expanded = customerExpanded,
+                        onExpandedChange = { customerExpanded = !customerExpanded },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        OutlinedTextField(
+                            value = selectedCustomer,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("اسم العميل") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(customerExpanded) },
+                            modifier = Modifier.menuAnchor().fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = customerExpanded,
+                            onDismissRequest = { customerExpanded = false }
+                        ) {
+                            customers.forEach { cust ->
+                                DropdownMenuItem(
+                                    text = { Text(cust) },
+                                    onClick = {
+                                        selectedCustomer = cust
+                                        customerExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    IconButton(onClick = { showAddCustomerDialog = true }) {
+                        Icon(Icons.Default.Person, contentDescription = "عميل جديد", tint = Color(0xFF0D47A1))
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf("نقدي", "بنكك", "آجل").forEach { method ->
+                        FilterChip(
+                            selected = paymentMethod == method,
+                            onClick = { paymentMethod = method },
+                            label = { Text(method) }
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    OutlinedTextField(
+                        value = discountText,
+                        onValueChange = { discountText = it },
+                        label = { Text("الخصم (ج.س)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.width(135.dp)
+                    )
+                }
+            }
+        }
+
+        // Cart Summary Bar
+        if (cart.isNotEmpty()) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE3F2FD))) {
+                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    cart.forEach { item ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("${item.product.name} (×${item.qty})", fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                            Text("${fmtNum(item.product.sellSdg * item.qty)} ج.س", fontSize = 13.sp)
+                            IconButton(onClick = { cart = cart.filterNot { it.product.code == item.product.code } }) {
+                                Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFD32F2F))
+                            }
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            if (selectedCustomer.isBlank()) {
+                                Toast.makeText(context, "اختر العميل أولاً", Toast.LENGTH_SHORT).show()
+                            } else {
+                                onSaveInvoice(selectedCustomer, paymentMethod, discount, cart)
+                                cart = emptyList()
+                                discountText = "0"
+                                Toast.makeText(context, "تم حفظ الفاتورة وخصم المخزون", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("حفظ الفاتورة (${fmtNum(netTotal)} ج.س | ${fmtNum(netTotal / exchangeRate)} ج.م)")
+                    }
+                }
+            }
+        }
+
+        // Product Picker with Live Stock Guard
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            placeholder = { Text("ابحث باسم الصنف أو الكود (مثل A2-007 أو Bond)...") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+            items(filteredProducts, key = { it.code }) { prod ->
+                val inCartQty = cart.find { it.product.code == prod.code }?.qty ?: 0
+                val remaining = prod.currentQty - inCartQty
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${prod.code} — ${prod.name}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(
+                                "السعر: ${fmtNum(prod.sellSdg)} ج.س | المتوفر قبل البيع: ${prod.currentQty}",
+                                fontSize = 12.sp,
+                                color = if (prod.currentQty > 0) Color(0xFF2E7D32) else Color(0xFFD32F2F)
+                            )
+                        }
+                        Button(
+                            enabled = remaining > 0,
+                            onClick = {
+                                if (remaining <= 0) {
+                                    Toast.makeText(context, "لا توجد كمية إضافية متوفرة", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    cart = if (inCartQty == 0) {
+                                        cart + CartItem(prod, 1)
+                                    } else {
+                                        cart.map {
+                                            if (it.product.code == prod.code) it.copy(qty = it.qty + 1) else it
+                                        }
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(if (prod.currentQty == 0) "منتهي" else "+ إضافة ($inCartQty)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddCustomerDialog) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddCustomerDialog = false },
+            title = { Text("إضافة عميل جديد") },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("اسم الطبيب أو المركز") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (name.isNotBlank()) {
+                        onAddCustomer(name)
+                        selectedCustomer = name.trim()
+                        showAddCustomerDialog = false
+                    }
+                }) { Text("حفظ") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddCustomerDialog = false }) { Text("إلغاء") }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun InventoryScreen(
+    products: List<Product>,
+    exchangeRate: Double,
+    onSaveProduct: (String, String, String, Int, Int, Double, Double) -> Unit
+) {
+    var search by remember { mutableStateOf("") }
+    var filterStatus by remember { mutableStateOf("الكل") }
+    var editingProduct by remember { mutableStateOf<Product?>(null) }
+    var addingNew by remember { mutableStateOf(false) }
+
+    val filtered = products.filter { p ->
+        val matchesSearch = p.name.contains(search, ignoreCase = true) || p.code.contains(search, ignoreCase = true)
+        val matchesStatus = filterStatus == "الكل" || p.stockStatus == filterStatus
+        matchesSearch && matchesStatus
+    }
+
+    Scaffold(
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { addingNew = true },
+                containerColor = Color(0xFF0D47A1),
+                contentColor = Color.White,
+                icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                text = { Text("صنف جديد") }
+            )
+        }
+    ) { innerPadding ->
+        Column(Modifier.padding(innerPadding).fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                placeholder = { Text("بحث في المخزون والأسعار...") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("الكل", "متوفر", "منخفض", "منتهي").forEach { st ->
+                    FilterChip(
+                        selected = filterStatus == st,
+                        onClick = { filterStatus = st },
+                        label = { Text(st) }
+                    )
+                }
+            }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                items(filtered, key = { it.code }) { prod ->
+                    val badgeColor = when (prod.stockStatus) {
+                        "متوفر" -> Color(0xFF2E7D32)
+                        "منخفض" -> Color(0xFFEF6C00)
+                        else -> Color(0xFFD32F2F)
+                    }
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable { editingProduct = prod },
+                        colors = CardDefaults.cardColors(containerColor = Color.White)
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("${prod.code} — ${prod.name}", fontWeight = FontWeight.Bold)
+                                Text(
+                                    prod.stockStatus,
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(badgeColor)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                            Text(
+                                "الحالي: ${prod.currentQty} (مدخل: ${prod.manualQty} | مباع: ${prod.soldQty} | حد الطلب: ${prod.reorderLevel})",
+                                fontSize = 12.sp,
+                                color = Color.DarkGray
+                            )
+                            Text(
+                                "التكلفة: ${fmtNum(prod.costEgp)} ج.م (${fmtNum(prod.costSdg(exchangeRate))} ج.س) | البيع: ${fmtNum(prod.sellSdg)} ج.س | الربح: ${fmtNum(prod.unitProfitSdg(exchangeRate))} ج.س",
+                                fontSize = 12.sp,
+                                color = Color(0xFF0D47A1)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (editingProduct != null || addingNew) {
+        val nextCode = String.format(Locale.US, "A2-%03d", products.size + 1)
+        val p = editingProduct
+        var code by remember { mutableStateOf(p?.code ?: nextCode) }
+        var name by remember { mutableStateOf(p?.name ?: "") }
+        var cat by remember { mutableStateOf(p?.category ?: "Restorative") }
+        var qty by remember { mutableStateOf((p?.manualQty ?: 0).toString()) }
+        var reorder by remember { mutableStateOf((p?.reorderLevel ?: 2).toString()) }
+        var egp by remember { mutableStateOf((p?.costEgp ?: 0.0).toString()) }
+        var sdg by remember { mutableStateOf((p?.sellSdg ?: 0.0).toString()) }
+
+        AlertDialog(
+            onDismissRequest = { editingProduct = null; addingNew = false },
+            title = { Text(if (p == null) "إضافة صنف جديد" else "تعديل ${p.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(value = code, onValueChange = { code = it }, enabled = p == null, label = { Text("كود الصنف") }, singleLine = true)
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("اسم الصنف") }, singleLine = true)
+                    OutlinedTextField(value = cat, onValueChange = { cat = it }, label = { Text("الفئة") }, singleLine = true)
+                    OutlinedTextField(value = qty, onValueChange = { qty = it }, label = { Text("إجمالي الكمية المدخلة (يُخصم منها المباع تلقائياً)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                    OutlinedTextField(value = reorder, onValueChange = { reorder = it }, label = { Text("حد الطلب") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                    OutlinedTextField(value = egp, onValueChange = { egp = it }, label = { Text("التكلفة الأصلية (ج.م)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                    OutlinedTextField(value = sdg, onValueChange = { sdg = it }, label = { Text("سعر البيع اليدوي (ج.س)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (code.isNotBlank() && name.isNotBlank()) {
+                        onSaveProduct(
+                            code, name, cat,
+                            qty.toIntOrNull() ?: 0,
+                            reorder.toIntOrNull() ?: 2,
+                            egp.toDoubleOrNull() ?: 0.0,
+                            sdg.toDoubleOrNull() ?: 0.0
+                        )
+                        editingProduct = null
+                        addingNew = false
+                    }
+                }) { Text("حفظ") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingProduct = null; addingNew = false }) { Text("إلغاء") }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun InvoicesScreen(invoices: List<Invoice>, initialInvoiceNo: String?) {
+    val context = LocalContext.current
+    var selectedInvNo by remember(invoices, initialInvoiceNo) {
+        mutableStateOf(initialInvoiceNo ?: invoices.firstOrNull()?.invoiceNo ?: "")
+    }
+    var expanded by remember { mutableStateOf(false) }
+    val selectedInvoice = invoices.find { it.invoiceNo == selectedInvNo }
+
+    Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (invoices.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("لا توجد فواتير محفوظة بعد. ابدأ من تبويب «بيع جديد».", color = Color.Gray)
+            }
+            return@Column
+        }
+
+        ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
+            OutlinedTextField(
+                value = selectedInvNo,
+                onValueChange = {},
+                readOnly = true,
+                label = { Text("رقم الفاتورة للعرض") },
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+                modifier = Modifier.menuAnchor().fillMaxWidth()
+            )
+            ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                invoices.forEach { inv ->
+                    DropdownMenuItem(
+                        text = { Text("${inv.invoiceNo} — ${inv.customerName} (${inv.date})") },
+                        onClick = {
+                            selectedInvNo = inv.invoiceNo
+                            expanded = false
+                        }
+                    )
+                }
+            }
+        }
+
+        selectedInvoice?.let { inv ->
+            Card(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color.White)
+            ) {
+                Column(
+                    Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        A2LogoBadge(46.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text("A2 DENTAL MATERIAL SUPPLY", fontWeight = FontWeight.ExtraBold, color = Color(0xFF0D47A1))
+                            Text("شركة لمستلزمات ومواد الأسنان — فاتورة مبيعات", fontSize = 13.sp, color = Color.DarkGray)
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text("رقم الفاتورة: ${inv.invoiceNo}   |   التاريخ: ${inv.date}", fontSize = 13.sp)
+                    Text("اسم العميل: ${inv.customerName}   |   طريقة الدفع: ${inv.paymentStatus}", fontWeight = FontWeight.Medium)
+
+                    Spacer(Modifier.height(6.dp))
+                    inv.lines.forEachIndexed { idx, line ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${idx + 1}. ${line.code} - ${line.name} (×${line.qty})", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            Text("${fmtNum(line.lineTotalSdg)} ج.س", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Text("الإجمالي قبل الخصم: ${fmtNum(inv.subtotalSdg)} ج.س")
+                    Text("الخصم: ${fmtNum(inv.discountSdg)} ج.س")
+                    Text("إجمالي الفاتورة الصافي: ${fmtNum(inv.netTotalSdg)} ج.س", fontWeight = FontWeight.Bold, color = Color(0xFF0D47A1), fontSize = 16.sp)
+                    Text("المبلغ المعادل (بالجنيه المصري): ${fmtNum(inv.equivalentEgp)} ج.م", color = Color(0xFF00897B), fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "شكراً لتعاملكم معنا — A2 Dental Material Supply",
+                        fontSize = 12.sp,
+                        color = Color.Gray,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            Button(
+                onClick = { printInvoicePdf(context, inv) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.Share, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("طباعة أو حفظ الفاتورة PDF")
+            }
+        }
+    }
+}
+
+fun printInvoicePdf(context: Context, inv: Invoice) {
+    val rowsHtml = inv.lines.mapIndexed { idx, l ->
+        """
+        <tr>
+            <td>${idx + 1}</td>
+            <td>${l.code}</td>
+            <td>${l.name}</td>
+            <td>${l.qty}</td>
+            <td>${fmtNum(l.unitSellSdg)}</td>
+            <td>${fmtNum(l.lineTotalSdg)}</td>
+        </tr>
+        """.trimIndent()
+    }.joinToString("")
+
+    val html = """
+        <html dir="rtl" lang="ar">
+        <head>
+            <meta charset="utf-8"/>
+            <style>
+                body { font-family: sans-serif; padding: 24px; color: #222; }
+                .header { display: flex; align-items: center; border-bottom: 3px solid #0D47A1; padding-bottom: 12px; margin-bottom: 16px; }
+                .logo { background: #0D47A1; color: #fff; font-weight: 900; font-size: 24px; padding: 12px 16px; border-radius: 10px; margin-left: 14px; }
+                table { width: 100%; border-collapse: collapse; margin-top: 14px; }
+                th, td { border: 1px solid #ccc; padding: 8px; text-align: right; font-size: 13px; }
+                th { background: #0D47A1; color: white; }
+                .totals { margin-top: 16px; width: 320px; margin-right: auto; }
+                .footer { margin-top: 28px; text-align: center; color: #666; font-size: 13px; }
+            </style>
+        </head>
+        <body>
+            <div class="header">
+                <div class="logo">A2</div>
+                <div>
+                    <h2 style="margin:0;color:#0D47A1;">A2 DENTAL MATERIAL SUPPLY</h2>
+                    <p style="margin:4px 0 0 0;">شركة A2 لمستلزمات ومواد الأسنان — فاتورة مبيعات</p>
+                </div>
+            </div>
+            <p><b>رقم الفاتورة:</b> ${inv.invoiceNo} &nbsp;&nbsp;|&nbsp;&nbsp; <b>التاريخ:</b> ${inv.date}</p>
+            <p><b>اسم العميل:</b> ${inv.customerName} &nbsp;&nbsp;|&nbsp;&nbsp; <b>طريقة الدفع:</b> ${inv.paymentStatus}</p>
+            <table>
+                <tr><th>م</th><th>كود الصنف</th><th>اسم الصنف</th><th>الكمية</th><th>سعر الوحدة (ج.س)</th><th>الإجمالي (ج.س)</th></tr>
+                $rowsHtml
+            </table>
+            <table class="totals">
+                <tr><td>الإجمالي قبل الخصم</td><td>${fmtNum(inv.subtotalSdg)} ج.س</td></tr>
+                <tr><td>الخصم (ج.س)</td><td>${fmtNum(inv.discountSdg)} ج.س</td></tr>
+                <tr><td><b>إجمالي الفاتورة الصافي</b></td><td><b>${fmtNum(inv.netTotalSdg)} ج.س</b></td></tr>
+                <tr><td>المبلغ المعادل (ج.م)</td><td>${fmtNum(inv.equivalentEgp)} ج.م</td></tr>
+            </table>
+            <div class="footer">شكراً لتعاملكم معنا — A2 Dental Material Supply</div>
+        </body>
+        </html>
+    """.trimIndent()
+
+    val webView = WebView(context)
+    webView.webViewClient = object : WebViewClient() {
+        override fun onPageFinished(view: WebView, url: String?) {
+            val printManager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
+            val adapter = view.createPrintDocumentAdapter("A2_${inv.invoiceNo}")
+            printManager.print("A2_${inv.invoiceNo}", adapter, PrintAttributes.Builder().build())
+        }
+    }
+    webView.loadDataWithBaseURL(null, html, "text/HTML", "UTF-8", null)
+}

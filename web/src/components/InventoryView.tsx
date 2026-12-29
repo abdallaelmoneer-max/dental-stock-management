@@ -1,0 +1,599 @@
+import { useMemo, useState } from "react";
+import { Package, Plus, Search, Trash2, X } from "lucide-react";
+import {
+  fmtNum,
+  fmtUsd,
+  getCurrentQty,
+  getEffectiveSellUsd,
+  getStockStatus,
+  getUnitProfitUsd,
+  StockStatus,
+  type Product,
+} from "../types/models";
+import { EmptyStateCard, ModalShell, StockStatusPill } from "./BrandUI";
+
+export function InventoryView({
+  products,
+  exchangeRate,
+  statusFilter,
+  onStatusFilterChange,
+  onSaveProduct,
+  onQuickRestock,
+  onDeleteProduct,
+}: {
+  products: Product[];
+  exchangeRate: number;
+  statusFilter: string;
+  onStatusFilterChange: (s: string) => void;
+  onSaveProduct: (params: {
+    isNew: boolean;
+    code: string;
+    name: string;
+    category: string;
+    manualQty: number;
+    reorderLevel: number;
+    costUsd: number;
+    sellUsd: number;
+  }) => void;
+  onQuickRestock: (p: Product, delta: number) => void;
+  onDeleteProduct: (p: Product) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("الكل");
+  const [editing, setEditing] = useState<Product | null>(null);
+  const [addingNew, setAddingNew] = useState(false);
+
+  const categories = useMemo(
+    () => ["الكل", ...Array.from(new Set(products.map((p) => p.category))).sort()],
+    [products]
+  );
+
+  const statusCounts = useMemo(
+    () => ({
+      [StockStatus.ALL]: products.length,
+      [StockStatus.IN]: products.filter((p) => getStockStatus(p) === StockStatus.IN)
+        .length,
+      [StockStatus.LOW]: products.filter(
+        (p) => getStockStatus(p) === StockStatus.LOW
+      ).length,
+      [StockStatus.OUT]: products.filter(
+        (p) => getStockStatus(p) === StockStatus.OUT
+      ).length,
+    }),
+    [products]
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return products.filter((p) => {
+      const mSearch =
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        p.code.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q);
+      const mStatus =
+        statusFilter === StockStatus.ALL || getStockStatus(p) === statusFilter;
+      const mCat = category === "الكل" || p.category === category;
+      return mSearch && mStatus && mCat;
+    });
+  }, [products, search, statusFilter, category]);
+
+  const suggestedCode = useMemo(() => {
+    let maxNum = products.length;
+    for (const p of products) {
+      if (p.code.startsWith("DS-")) {
+        const n = parseInt(p.code.slice(3), 10);
+        if (!Number.isNaN(n) && n > maxNum) maxNum = n;
+      }
+    }
+    return `DS-${String(maxNum + 1).padStart(3, "0")}`;
+  }, [products]);
+
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-3.5 p-4 pb-28 md:p-6 md:pb-8">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative flex-1">
+          <Search
+            className="pointer-events-none absolute top-1/2 right-4 h-5 w-5 -translate-y-1/2"
+            style={{ color: "var(--text-secondary)" }}
+          />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="بحث في المخزون بالاسم، الكود، أو الفئة..."
+            className="min-h-[50px] w-full rounded-full border pr-12 pl-12 text-sm font-semibold outline-none focus:border-[#008B74]"
+            style={{
+              background: "var(--bg-card)",
+              borderColor: "var(--border-subtle)",
+              color: "var(--text-primary)",
+            }}
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              aria-label="مسح البحث"
+              className="tap-target absolute top-1/2 left-1 flex -translate-y-1/2 items-center justify-center rounded-full cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setAddingNew(true)}
+          className="press-spring flex min-h-[50px] shrink-0 items-center justify-center gap-2 rounded-full px-6 text-sm font-extrabold shadow-sm cursor-pointer"
+          style={{
+            background: "var(--primary)",
+            color: "var(--on-primary)",
+          }}
+        >
+          <Plus className="h-5 w-5" />
+          <span>صنف جديد</span>
+        </button>
+      </div>
+
+      {/* Status Chips */}
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {StockStatus.all.map((st) => {
+          const active = statusFilter === st;
+          return (
+            <button
+              key={st}
+              type="button"
+              onClick={() => onStatusFilterChange(st)}
+              className="shrink-0 min-h-[42px] rounded-full border px-4 text-xs font-bold cursor-pointer"
+              style={{
+                background: active
+                  ? "var(--primary-container)"
+                  : "var(--bg-card)",
+                color: active
+                  ? "var(--on-primary-container)"
+                  : "var(--text-primary)",
+                borderColor: active
+                  ? "var(--primary)"
+                  : "var(--border-subtle)",
+              }}
+            >
+              {st} ({statusCounts[st] ?? 0})
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Category Chips */}
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {categories.map((cat) => {
+          const active = category === cat;
+          return (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setCategory(cat)}
+              className="shrink-0 min-h-[38px] rounded-full border px-3.5 text-xs font-semibold cursor-pointer"
+              style={{
+                background: active
+                  ? "var(--primary-container)"
+                  : "var(--bg-surface-low)",
+                color: active
+                  ? "var(--on-primary-container)"
+                  : "var(--text-secondary)",
+                borderColor: active
+                  ? "var(--primary)"
+                  : "var(--border-subtle)",
+              }}
+            >
+              {cat}
+            </button>
+          );
+        })}
+      </div>
+
+      {filtered.length === 0 ? (
+        <EmptyStateCard
+          icon={<Package className="h-7 w-7" />}
+          title="لا توجد أصناف مطابقة"
+          description="جرّب تعديل كلمة البحث أو إعادة ضبط الفلاتر لعرض جميع الأصناف."
+          actionLabel="إعادة ضبط الفلاتر"
+          onAction={() => {
+            setSearch("");
+            setCategory("الكل");
+            onStatusFilterChange(StockStatus.ALL);
+          }}
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          {filtered.map((p) => {
+            const sellUsd = getEffectiveSellUsd(p, exchangeRate);
+            const profitUsd = getUnitProfitUsd(p, exchangeRate);
+            return (
+              <button
+                key={p.code}
+                type="button"
+                onClick={() => setEditing(p)}
+                className="expressive-card expressive-card-interactive flex flex-col gap-3 rounded-[26px] p-4 text-right cursor-pointer"
+              >
+                <div className="flex w-full items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span
+                      className="font-latin shrink-0 rounded-xl px-2.5 py-1 text-[11px] font-extrabold"
+                      style={{
+                        background: "var(--primary-container)",
+                        color: "var(--on-primary-container)",
+                      }}
+                    >
+                      {p.code}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-extrabold">{p.name}</p>
+                      <p
+                        className="font-latin truncate text-[11px]"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        {p.category}
+                      </p>
+                    </div>
+                  </div>
+                  <StockStatusPill status={getStockStatus(p)} />
+                </div>
+
+                <div
+                  className="grid w-full grid-cols-4 gap-1 rounded-2xl px-3 py-2 text-center text-[11px]"
+                  style={{ background: "var(--bg-surface-container)" }}
+                >
+                  <div>
+                    <p style={{ color: "var(--text-secondary)" }}>الحالي</p>
+                    <p className="font-extrabold">{getCurrentQty(p)}</p>
+                  </div>
+                  <div>
+                    <p style={{ color: "var(--text-secondary)" }}>مدخل</p>
+                    <p className="font-bold">{p.manualQty}</p>
+                  </div>
+                  <div>
+                    <p style={{ color: "var(--text-secondary)" }}>مباع</p>
+                    <p className="font-bold">{p.soldQty}</p>
+                  </div>
+                  <div>
+                    <p style={{ color: "var(--text-secondary)" }}>الحد</p>
+                    <p className="font-bold">{p.reorderLevel}</p>
+                  </div>
+                </div>
+
+                <div className="flex w-full items-center justify-between gap-2">
+                  <div>
+                    <p
+                      className="text-[11px]"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      التكلفة: {fmtUsd(p.costUsd)} (≈{" "}
+                      {fmtNum(p.costUsd * exchangeRate)} ج.س)
+                    </p>
+                    <p
+                      className="text-sm font-extrabold"
+                      style={{ color: "var(--primary)" }}
+                    >
+                      البيع: {fmtUsd(sellUsd)}{" "}
+                      <span
+                        className="text-[11px] font-semibold"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        (≈ {fmtNum(sellUsd * exchangeRate)} ج.س)
+                      </span>
+                    </p>
+                  </div>
+                  <div
+                    className="rounded-2xl px-3 py-1.5 text-left"
+                    style={{
+                      background: profitUsd >= 0 ? "var(--in-bg)" : "var(--out-bg)",
+                      color: profitUsd >= 0 ? "var(--in-fg)" : "var(--out-fg)",
+                    }}
+                  >
+                    <p className="text-[10px] font-bold opacity-85">ربح القطعة</p>
+                    <p className="text-xs font-extrabold">
+                      {fmtUsd(profitUsd)}
+                    </p>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {(editing || addingNew) && (
+        <ProductEditorModal
+          product={editing}
+          suggestedCode={suggestedCode}
+          exchangeRate={exchangeRate}
+          onClose={() => {
+            setEditing(null);
+            setAddingNew(false);
+          }}
+          onQuickRestock={(delta) => {
+            if (editing) onQuickRestock(editing, delta);
+            setEditing(null);
+          }}
+          onDelete={(prod) => {
+            onDeleteProduct(prod);
+            setEditing(null);
+          }}
+          onSave={(params) => {
+            onSaveProduct(params);
+            setEditing(null);
+            setAddingNew(false);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ProductEditorModal({
+  product,
+  suggestedCode,
+  exchangeRate,
+  onClose,
+  onQuickRestock,
+  onDelete,
+  onSave,
+}: {
+  product: Product | null;
+  suggestedCode: string;
+  exchangeRate: number;
+  onClose: () => void;
+  onQuickRestock: (delta: number) => void;
+  onDelete: (p: Product) => void;
+  onSave: (params: {
+    isNew: boolean;
+    code: string;
+    name: string;
+    category: string;
+    manualQty: number;
+    reorderLevel: number;
+    costUsd: number;
+    sellUsd: number;
+  }) => void;
+}) {
+  const [code, setCode] = useState(product?.code ?? suggestedCode);
+  const [name, setName] = useState(product?.name ?? "");
+  const [cat, setCat] = useState(product?.category ?? "Restorative");
+  const [qty, setQty] = useState(String(product?.manualQty ?? 0));
+  const [reorder, setReorder] = useState(String(product?.reorderLevel ?? 2));
+  const [costUsd, setCostUsd] = useState(String(product?.costUsd ?? 0));
+  const [sellUsd, setSellUsd] = useState(
+    String(product ? getEffectiveSellUsd(product, exchangeRate) : 0)
+  );
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const costNum = Number.parseFloat(costUsd) || 0;
+  const sellNum = Number.parseFloat(sellUsd) || 0;
+  const previewProfitUsd = sellNum - costNum;
+
+  const fieldCls =
+    "min-h-[46px] w-full rounded-2xl border px-3.5 text-sm font-semibold outline-none focus:border-[#008B74]";
+  const fieldStyle = {
+    background: "var(--bg-surface-low)",
+    borderColor: "var(--border-subtle)",
+    color: "var(--text-primary)",
+  };
+
+  if (confirmDelete && product) {
+    return (
+      <ModalShell
+        title="تأكيد حذف الصنف"
+        onClose={() => setConfirmDelete(false)}
+        maxWidth="max-w-sm"
+      >
+        <div className="flex flex-col gap-4">
+          <p className="text-sm leading-relaxed">
+            هل أنت متأكد من حذف الصنف <strong>{product.name}</strong> نهائياً؟
+          </p>
+          <div className="flex gap-2.5">
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(false)}
+              className="min-h-[48px] flex-1 rounded-full border text-sm font-bold cursor-pointer"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              إلغاء
+            </button>
+            <button
+              type="button"
+              onClick={() => onDelete(product)}
+              className="min-h-[48px] flex-1 rounded-full bg-[#C22D2D] text-sm font-bold text-white cursor-pointer"
+            >
+              حذف نهائي
+            </button>
+          </div>
+        </div>
+      </ModalShell>
+    );
+  }
+
+  return (
+    <ModalShell
+      title={product ? `تعديل ${product.name}` : "إضافة صنف جديد"}
+      onClose={onClose}
+      maxWidth="max-w-md"
+    >
+      <div className="flex flex-col gap-3">
+        {product && (
+          <div
+            className="rounded-2xl p-3"
+            style={{ background: "var(--bg-surface-container)" }}
+          >
+            <p
+              className="mb-2 text-xs font-bold"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              توريد سريع للمخزون (الحالي: {getCurrentQty(product)}):
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {[1, 5, 10].map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => onQuickRestock(d)}
+                  className="press-spring min-h-[42px] rounded-full text-sm font-extrabold cursor-pointer"
+                  style={{
+                    background: "var(--primary-container)",
+                    color: "var(--on-primary-container)",
+                  }}
+                >
+                  +{d}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <label className="text-xs font-bold">
+          كود الصنف
+          <input
+            type="text"
+            value={code}
+            disabled={Boolean(product)}
+            onChange={(e) => setCode(e.target.value)}
+            className={`font-latin mt-1 ${fieldCls} disabled:opacity-60`}
+            style={fieldStyle}
+          />
+        </label>
+        <label className="text-xs font-bold">
+          اسم الصنف
+          <input
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className={`mt-1 ${fieldCls}`}
+            style={fieldStyle}
+          />
+        </label>
+        <label className="text-xs font-bold">
+          الفئة
+          <input
+            type="text"
+            value={cat}
+            onChange={(e) => setCat(e.target.value)}
+            className={`font-latin mt-1 ${fieldCls}`}
+            style={fieldStyle}
+          />
+        </label>
+        <div className="grid grid-cols-2 gap-2.5">
+          <label className="text-xs font-bold">
+            إجمالي الكمية المدخلة
+            <input
+              type="number"
+              value={qty}
+              onChange={(e) => setQty(e.target.value)}
+              className={`font-latin mt-1 ${fieldCls}`}
+              style={fieldStyle}
+            />
+          </label>
+          <label className="text-xs font-bold">
+            حد إعادة الطلب
+            <input
+              type="number"
+              value={reorder}
+              onChange={(e) => setReorder(e.target.value)}
+              className={`font-latin mt-1 ${fieldCls}`}
+              style={fieldStyle}
+            />
+          </label>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          <label className="text-xs font-bold">
+            التكلفة (دولار $)
+            <input
+              type="number"
+              step="0.01"
+              value={costUsd}
+              onChange={(e) => setCostUsd(e.target.value)}
+              className={`font-latin mt-1 ${fieldCls}`}
+              style={fieldStyle}
+            />
+          </label>
+          <label className="text-xs font-bold">
+            سعر البيع (دولار $)
+            <input
+              type="number"
+              step="0.01"
+              value={sellUsd}
+              onChange={(e) => setSellUsd(e.target.value)}
+              className={`font-latin mt-1 ${fieldCls}`}
+              style={fieldStyle}
+            />
+          </label>
+        </div>
+
+        <div
+          className="rounded-2xl p-3 text-xs font-bold"
+          style={{
+            background:
+              previewProfitUsd >= 0 ? "var(--in-bg)" : "var(--out-bg)",
+            color: previewProfitUsd >= 0 ? "var(--in-fg)" : "var(--out-fg)",
+          }}
+        >
+          <p>
+            البيع بالجنيه اليوم ({fmtNum(exchangeRate)} ج.س/$):{" "}
+            {fmtNum(sellNum * exchangeRate)} ج.س
+          </p>
+          <p className="mt-0.5 text-sm font-extrabold">
+            صافي ربح القطعة: {fmtUsd(previewProfitUsd)} (≈{" "}
+            {fmtNum(previewProfitUsd * exchangeRate)} ج.س)
+          </p>
+        </div>
+
+        <div className="mt-1 flex gap-2.5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[48px] flex-1 rounded-full border text-sm font-bold cursor-pointer"
+            style={{ borderColor: "var(--border-subtle)" }}
+          >
+            إلغاء
+          </button>
+          <button
+            type="button"
+            disabled={!code.trim() || !name.trim()}
+            onClick={() =>
+              onSave({
+                isNew: !product,
+                code: code.trim(),
+                name: name.trim(),
+                category: cat.trim() || "General",
+                manualQty: parseInt(qty, 10) || 0,
+                reorderLevel: parseInt(reorder, 10) || 2,
+                costUsd: costNum,
+                sellUsd: sellNum,
+              })
+            }
+            className="min-h-[48px] flex-1 rounded-full text-sm font-extrabold cursor-pointer disabled:opacity-50"
+            style={{
+              background: "var(--primary)",
+              color: "var(--on-primary)",
+            }}
+          >
+            حفظ
+          </button>
+        </div>
+
+        {product && (
+          <button
+            type="button"
+            onClick={() => setConfirmDelete(true)}
+            className="mt-1 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full border text-sm font-bold cursor-pointer"
+            style={{
+              borderColor: "var(--out-fg)",
+              color: "var(--out-fg)",
+            }}
+          >
+            <Trash2 className="h-4 w-4" />
+            <span>حذف الصنف</span>
+          </button>
+        )}
+      </div>
+    </ModalShell>
+  );
+}

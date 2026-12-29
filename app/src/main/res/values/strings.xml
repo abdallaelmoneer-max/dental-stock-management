@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">DentStock</string>
+    <string name="brand_title_ar">نظام إدارة شركات ومخازن مستلزمات الأسنان</string>
+    <string name="brand_subtitle_en">DentStock</string>
+    <string name="nav_dashboard">الرئيسية</string>
+    <string name="nav_new_sale">بيع جديد</string>
+    <string name="nav_inventory">المخزون</string>
+    <string name="nav_invoices">الفواتير</string>
+    <string name="exchange_rate_title">سعر صرف الدولار في السوق (ج.س لكل 1 $)</string>
+    <string name="exchange_rate_hint">التسعيرة والتكلفة والآجل بالدولار ($) — تتحدث قيمة الجنيه وبنكك تلقائياً عند تغيير سعر الصرف.</string>
+    <string name="exchange_rate_label">سعر الدولار (USD → SDG)</string>
+    <string name="action_update">تحديث</string>
+    <string name="action_save">حفظ</string>
+    <string name="action_cancel">إلغاء</string>
+    <string name="action_add_customer">إضافة عميل جديد</string>
+    <string name="action_new_product">صنف جديد</string>
+    <string name="action_print_pdf">طباعة أو حفظ PDF</string>
+    <string name="action_share_invoice">مشاركة واتساب</string>
+    <string name="msg_rate_updated">تم تحديث سعر صرف الدولار بنجاح</string>
+    <string name="msg_invalid_rate">أدخل سعر صرف دولار صحيح أكبر من صفر</string>
+    <string name="msg_invoice_saved">تم حفظ الفاتورة وخصم المخزون</string>
+    <string name="msg_select_customer">اختر العميل أولاً</string>
+    <string name="msg_no_stock_left">لا توجد كمية إضافية متوفرة</string>
+    <string name="msg_product_saved">تم حفظ بيانات الصنف</string>
+    <string name="msg_customer_added">تمت إضافة العميل</string>
+</resources>

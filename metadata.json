@@ -1,0 +1,8 @@
+{
+  "name": "DentStock",
+  "description": "DentStock — Cross-platform inventory, USD-anchored pricing and credit ledger, Bankak payment tracking, WhatsApp invoices, offline sync, and printable Arabic PDF invoices for dental supply companies in Sudan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

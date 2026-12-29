@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13+ monochrome themed icon layer for DMS adaptive icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:fillColor="#000000"
+        android:pathData="M54,35 C59.8,31.2 68.5,31.8 72.2,37.5 C75.2,42.2 74.1,48.6 71.9,55.2 C70.3,59.9 68.9,66.2 67.3,72.1 C66.5,75.1 63.4,76.3 61.1,74.8 C59.4,73.7 58.6,71.4 58.0,68.6 C57.2,64.8 56.3,61.0 54.0,61.0 C51.7,61.0 50.8,64.8 50.0,68.6 C49.4,71.4 48.6,73.7 46.9,74.8 C44.6,76.3 41.5,75.1 40.7,72.1 C39.1,66.2 37.7,59.9 36.1,55.2 C33.9,48.6 32.8,42.2 35.8,37.5 C39.5,31.8 48.2,31.2 54,35 Z" />
+
+    <path
+        android:fillColor="#000000"
+        android:pathData="M73.5,27.5 L75.2,32.3 L80.0,34.0 L75.2,35.7 L73.5,40.5 L71.8,35.7 L67.0,34.0 L71.8,32.3 Z" />
+</vector>

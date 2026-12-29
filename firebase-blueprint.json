@@ -1,0 +1,194 @@
+{
+  "entities": {
+    "UserCompanyMembership": {
+      "title": "UserCompanyMembership",
+      "description": "Lightweight index of companies/branches a signed-in user belongs to.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "description": "Unique company document ID." },
+        "companyName": { "type": "string", "description": "Display name of the company or branch." },
+        "role": { "type": "string", "enum": ["ADMIN", "CEO", "SALESMAN"], "description": "Role inside the company." },
+        "inviteCode": { "type": "string", "description": "6-character branch invite code." },
+        "ceoUid": { "type": "string", "description": "UID of the company CEO/owner." },
+        "isActive": { "type": "boolean", "description": "Whether membership is currently active." },
+        "joinedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when user joined." }
+      },
+      "required": ["companyId", "companyName", "role", "inviteCode", "ceoUid", "isActive", "joinedAt"]
+    },
+    "InviteCode": {
+      "title": "InviteCode",
+      "description": "Exact-lookup invite code linking a 6-character code to a companyId.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string" },
+        "companyName": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "companyName", "ownerUid", "isActive", "createdAt", "updatedAt"]
+    },
+    "Company": {
+      "title": "Company",
+      "description": "Isolated company or branch workspace with custom logo and dynamic brand accent colors.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "exchangeRate": { "type": "number" },
+        "currency": { "type": "string", "enum": ["SDG"] },
+        "ownerUid": { "type": "string" },
+        "logoDataUrl": { "type": "string", "description": "Optional resized PNG/JPEG/WebP data URI (<= 200KB)." },
+        "primaryColorHex": { "type": "string", "description": "Optional #RRGGBB primary brand color extracted from logo." },
+        "accentColorHex": { "type": "string", "description": "Optional #RRGGBB secondary accent color extracted from logo." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "inviteCode", "exchangeRate", "currency", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "CompanyMember": {
+      "title": "CompanyMember",
+      "description": "Authorized team member and RBAC role inside a company.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN", "CEO", "SALESMAN"] },
+        "isActive": { "type": "boolean" },
+        "inviteCode": { "type": "string" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "role", "isActive", "inviteCode", "joinedAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Team-visible inventory item without confidential wholesale cost.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "manualQty": { "type": "integer" },
+        "soldQty": { "type": "integer" },
+        "reorderLevel": { "type": "integer" },
+        "sellSdg": { "type": "number" },
+        "ceoUid": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "name", "category", "manualQty", "soldQty", "reorderLevel", "sellSdg", "ceoUid", "updatedAt"]
+    },
+    "ProductCost": {
+      "title": "ProductCost",
+      "description": "CEO-only confidential EGP purchase cost for a product.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "costEgp": { "type": "number" },
+        "ceoUid": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "costEgp", "ceoUid", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Dental clinic or doctor customer record.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "ceoUid": { "type": "string" },
+        "isDeleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "createdByUid", "ceoUid", "isDeleted", "createdAt", "updatedAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Sales or proforma invoice with soft-delete protection (no hard delete).",
+      "type": "object",
+      "properties": {
+        "invoiceNo": { "type": "string" },
+        "date": { "type": "string" },
+        "customerName": { "type": "string" },
+        "paymentStatus": { "type": "string" },
+        "discountSdg": { "type": "number" },
+        "exchangeRateSnapshot": { "type": "number" },
+        "invoiceType": { "type": "string", "enum": ["FINAL", "PROFORMA"] },
+        "lines": { "type": "array" },
+        "subtotalSdg": { "type": "number" },
+        "netTotalSdg": { "type": "number" },
+        "companyId": { "type": "string" },
+        "ceoUid": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdByName": { "type": "string" },
+        "isDeleted": { "type": "boolean" },
+        "deletedAt": { "type": "string", "format": "date-time" },
+        "deletedByUid": { "type": "string" },
+        "deletedByName": { "type": "string" },
+        "restoredAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "invoiceNo", "date", "customerName", "paymentStatus", "discountSdg",
+        "exchangeRateSnapshot", "invoiceType", "lines", "subtotalSdg", "netTotalSdg",
+        "companyId", "ceoUid", "createdByUid", "createdByName", "isDeleted", "createdAt", "updatedAt"
+      ]
+    },
+    "InvoiceCost": {
+      "title": "InvoiceCost",
+      "description": "CEO-only locked cost and profit snapshot for an invoice.",
+      "type": "object",
+      "properties": {
+        "totalCostSdg": { "type": "number" },
+        "netProfitSdg": { "type": "number" },
+        "ceoUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["totalCostSdg", "netProfitSdg", "ceoUid", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/user_memberships/{userId}/companies/{companyId}": {
+      "schema": { "$ref": "#/entities/UserCompanyMembership" },
+      "description": "User's personal list of joined companies and branches."
+    },
+    "/invite_codes/{code}": {
+      "schema": { "$ref": "#/entities/InviteCode" },
+      "description": "Non-enumerable exact lookup table mapping 6-char invite code to company."
+    },
+    "/companies/{companyId}": {
+      "schema": { "$ref": "#/entities/Company" },
+      "description": "Company or branch root document containing name and exchange rate."
+    },
+    "/companies/{companyId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/CompanyMember" },
+      "description": "Authorized members and CEO/SALESMAN roles."
+    },
+    "/companies/{companyId}/products/{code}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Team-visible product catalog and live stock counters."
+    },
+    "/companies/{companyId}/product_costs/{code}": {
+      "schema": { "$ref": "#/entities/ProductCost" },
+      "description": "CEO-only confidential wholesale cost in EGP."
+    },
+    "/companies/{companyId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Shared company customer directory."
+    },
+    "/companies/{companyId}/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Company sales & proforma invoices with soft-delete archive."
+    },
+    "/companies/{companyId}/invoice_costs/{invoiceId}": {
+      "schema": { "$ref": "#/entities/InvoiceCost" },
+      "description": "CEO-only cost & profit snapshot per invoice."
+    }
+  }
+}

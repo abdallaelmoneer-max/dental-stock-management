@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bold, geometric DMS dental crown emblem centered strictly inside the 66dp adaptive safe zone (108x108 viewport). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle soft halo behind the tooth silhouette for depth -->
+    <path
+        android:fillColor="#22FFFFFF"
+        android:pathData="M54,24 C70.57,24 84,37.43 84,54 C84,70.57 70.57,84 54,84 C37.43,84 24,70.57 24,54 C24,37.43 37.43,24 54,24 Z" />
+
+    <!-- Bold modern stylized molar tooth silhouette -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,35 C59.8,31.2 68.5,31.8 72.2,37.5 C75.2,42.2 74.1,48.6 71.9,55.2 C70.3,59.9 68.9,66.2 67.3,72.1 C66.5,75.1 63.4,76.3 61.1,74.8 C59.4,73.7 58.6,71.4 58.0,68.6 C57.2,64.8 56.3,61.0 54.0,61.0 C51.7,61.0 50.8,64.8 50.0,68.6 C49.4,71.4 48.6,73.7 46.9,74.8 C44.6,76.3 41.5,75.1 40.7,72.1 C39.1,66.2 37.7,59.9 36.1,55.2 C33.9,48.6 32.8,42.2 35.8,37.5 C39.5,31.8 48.2,31.2 54,35 Z" />
+
+    <!-- Clean clinical crown groove cutout (gives unmistakable dental shape) -->
+    <path
+        android:fillColor="#330A324D"
+        android:pathData="M45.5,40.5 C48.2,38.8 51.3,39.2 54,41.2 C56.7,39.2 59.8,38.8 62.5,40.5 C63.2,41.0 62.8,42.2 61.9,42.1 C59.4,41.8 56.6,42.3 54,44.2 C51.4,42.3 48.6,41.8 46.1,42.1 C45.2,42.2 44.8,41.0 45.5,40.5 Z" />
+
+    <!-- Warm luminous precision sparkle accent at top-right inside safe zone -->
+    <path
+        android:fillColor="#F4D388"
+        android:pathData="M73.5,27.5 L75.2,32.3 L80.0,34.0 L75.2,35.7 L73.5,40.5 L71.8,35.7 L67.0,34.0 L71.8,32.3 Z" />
+
+    <!-- Crisp small secondary dot sparkle -->
+    <path
+        android:fillColor="#F4D388"
+        android:pathData="M34.0,30.0 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" />
+</vector>
