@@ -6,12 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import com.example.data.CurrencyCodes
 import com.example.data.CustomerDebtSummary
+import com.example.data.DEFAULT_EGP_RATE
 import com.example.data.Invoice
 import com.example.data.LicenseRecord
 import com.example.data.PaymentMethods
+import com.example.data.fmtCurrency
 import com.example.data.fmtNum
-import com.example.data.fmtUsd
 import java.net.URLEncoder
 
 data class SalesTemplate(
@@ -74,49 +76,62 @@ object WhatsAppHelper {
     fun buildInvoiceMessage(
         inv: Invoice,
         companyName: String,
-        liveRate: Double
+        liveRate: Double,
+        egpRate: Double = DEFAULT_EGP_RATE
     ): String {
         val brand = companyName.trim().ifBlank { "DentStock" }
         val isProforma = inv.isProforma
-        val isCredit = inv.paymentStatus == PaymentMethods.CREDIT
-        val showUsd = isCredit
+        val isCredit = !isProforma && inv.paymentStatus == PaymentMethods.CREDIT
+        val currency = inv.effectiveInvoiceCurrency
+        val isForeign = currency != CurrencyCodes.SDG
         val header = if (isProforma) "فاتورة مبدئية (عرض سعر)" else "فاتورة مبيعات"
-        val effectiveRate = if (liveRate > 0.0) liveRate else inv.exchangeRateSnapshot
-        val subtotalSdg = inv.effectiveSubtotalUsd * effectiveRate
-        val discountSdg = inv.effectiveDiscountUsd * effectiveRate
-        val totalSdg = inv.effectiveNetTotalUsd * effectiveRate
+        val effectiveUsdRate = if (liveRate > 0.0) liveRate else inv.exchangeRateSnapshot
+        val effectiveEgpRate = if (egpRate > 0.0) egpRate else DEFAULT_EGP_RATE
+        val subtotalForeign = inv.effectiveSubtotalForeign(effectiveUsdRate, effectiveEgpRate)
+        val discountForeign = inv.effectiveDiscountForeign(effectiveUsdRate, effectiveEgpRate)
+        val totalForeign = inv.effectiveNetTotalForeign(effectiveUsdRate, effectiveEgpRate)
+        val totalSdg = inv.liveTotalSdg(effectiveUsdRate, effectiveEgpRate)
+        val subtotalSdg = if (isForeign) subtotalForeign * inv.displayRate(effectiveUsdRate, effectiveEgpRate) else {
+            if (inv.subtotalSdg > 0.0) inv.subtotalSdg else inv.effectiveSubtotalUsd * effectiveUsdRate
+        }
+        val discountSdg = if (isForeign) discountForeign * inv.displayRate(effectiveUsdRate, effectiveEgpRate) else {
+            if (inv.discountSdg > 0.0) inv.discountSdg else inv.effectiveDiscountUsd * effectiveUsdRate
+        }
+        val currLabel = CurrencyCodes.labelAr(currency)
         return buildString {
             appendLine("*$brand*")
             appendLine("$header: ${inv.invoiceNo}")
             appendLine("التاريخ: ${inv.date}")
             appendLine("العميل: ${inv.customerName}")
-            appendLine("${if (isProforma) "الدفع المقترح" else "طريقة الدفع"}: ${inv.paymentStatus}")
-            if (inv.bankakRef.isNotBlank()) {
+            if (isProforma) {
+                appendLine("عملة العرض: $currLabel")
+            } else {
+                appendLine("طريقة الدفع: ${inv.paymentStatus}")
+            }
+            if (!isProforma && inv.bankakRef.isNotBlank()) {
                 appendLine("رقم عملية بنكك: ${inv.bankakRef}")
             }
             appendLine("━━━━━━━━━━━━━━")
             inv.lines.forEachIndexed { idx, line ->
-                val uUsd = line.resolvedUnitSellUsd(inv.exchangeRateSnapshot)
-                val lineText = if (showUsd) {
-                    fmtUsd(uUsd * line.qty)
-                } else {
-                    "${fmtNum(uUsd * line.qty * effectiveRate)} ج.س"
-                }
+                val lineAmount = inv.lineDisplayAmount(line, effectiveUsdRate, effectiveEgpRate)
+                val lineText = fmtCurrency(lineAmount, currency)
                 appendLine("${idx + 1}. ${line.name} ×${line.qty} = $lineText")
             }
             appendLine("━━━━━━━━━━━━━━")
-            if (showUsd) {
-                if (inv.effectiveDiscountUsd > 0.0) {
-                    appendLine("الإجمالي قبل الخصم: ${fmtUsd(inv.effectiveSubtotalUsd)}")
-                    appendLine("الخصم: ${fmtUsd(inv.effectiveDiscountUsd)}")
+            if (isForeign) {
+                if (discountForeign > 0.0) {
+                    appendLine("الإجمالي قبل الخصم: ${fmtCurrency(subtotalForeign, currency)}")
+                    appendLine("الخصم: ${fmtCurrency(discountForeign, currency)}")
                 }
-                appendLine("*الصافي النهائي: ${fmtUsd(inv.effectiveNetTotalUsd)}*")
+                appendLine("*الصافي النهائي: ${fmtCurrency(totalForeign, currency)}*")
                 if (isProforma) {
                     appendLine("المعادل للتحويل الفوري اليوم عبر بنكك: ${fmtNum(totalSdg)} ج.س")
                 }
-                if (isCredit && inv.remainingUsd > 0.01) {
-                    appendLine("المدفوع: ${fmtUsd(inv.paidAmountUsd)}")
-                    appendLine("المتبقي آجل: *${fmtUsd(inv.remainingUsd)}*")
+                val remForeign = inv.effectiveRemainingForeign(effectiveUsdRate, effectiveEgpRate)
+                if (isCredit && remForeign > 0.01) {
+                    val paidForeign = (totalForeign - remForeign).coerceAtLeast(0.0)
+                    appendLine("المدفوع: ${fmtCurrency(paidForeign, currency)}")
+                    appendLine("المتبقي آجل: *${fmtCurrency(remForeign, currency)}*")
                 }
             } else {
                 if (discountSdg > 0.0) {
@@ -125,12 +140,10 @@ object WhatsAppHelper {
                 }
                 appendLine("*الصافي النهائي: ${fmtNum(totalSdg)} ج.س*")
             }
-            if (isProforma && isCredit) {
-                appendLine("ملاحظة: هذه فاتورة مبدئية (عرض سعر) بنظام الآجل ومُسعّرة بالدولار وتُسوّى بسعر الصرف يوم السداد.")
-            } else if (isProforma) {
+            if (isProforma) {
                 appendLine("ملاحظة: هذه فاتورة مبدئية (عرض سعر) للعلم والتسعير فقط ولم يُخصم من المخزون بعد.")
             } else if (isCredit) {
-                appendLine("ملاحظة: الرصيد المتبقي مسجل كذمة آجلة بالدولار وتُسوّى بسعر الصرف يوم السداد.")
+                appendLine("ملاحظة: الرصيد المتبقي مسجل كدين آجل ($currLabel) ويُسوّى بسعر الصرف يوم السداد.")
             }
             append("شكراً لتعاملكم معنا — $brand")
         }
@@ -197,13 +210,13 @@ object WhatsAppHelper {
         },
         SalesTemplate(
             id = "day7",
-            title = "اليوم 7 — متابعة الذمم",
+            title = "اليوم 7 — متابعة الديون",
             stage = "قيمة"
         ) { company, owner, days ->
             buildString {
                 appendLine("السلام عليكم أ. $owner،")
                 appendLine("كيف ماشية تجربة *DentStock* مع فريق *$company*؟ متبقي $days يوم.")
-                appendLine("أكثر ميزة بتوفر على شركات الأسنان هي *تثبيت الآجل بالدولار* — بمجرد تعديل سعر السوق، كل الذمم ومبالغ بنكك تتحدث تلقائياً بدون خسارة فرق صرف.")
+                appendLine("أكثر ميزة بتوفر على شركات الأسنان هي *تثبيت الآجل بالعملة المرجعية* — بمجرد تعديل سعر السوق، كل الديون ومبالغ بنكك تتحدث تلقائياً بدون خسارة فرق صرف.")
                 append("تحب أرسل ليك شرح سريع لكشف الحساب والتذكير عبر واتساب؟")
             }
         },

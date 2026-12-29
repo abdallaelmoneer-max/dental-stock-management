@@ -19,12 +19,16 @@ import { db } from "./firebase";
 import { safeDisplayName, safeId } from "./safeId";
 import {
   CompanyRole,
+  CurrencyCodes,
+  DEFAULT_EGP_RATE,
   DEFAULT_USD_RATE,
   InvoiceTypes,
   LicensePlans,
   LicenseStatus,
+  PaymentMethods,
   todayString,
   TRIAL_DURATION_DAYS,
+  type AnyCurrency,
   type CartItem,
   type CloudInvoiceCostDoc,
   type CloudInvoiceDoc,
@@ -33,9 +37,11 @@ import {
   type CompanyMember,
   type CustomerPayment,
   type CustomerRecord,
+  type ForeignCurrency,
   type Invoice,
   type LicenseRecord,
   type PlatformSalesConfig,
+  type ProductCostDetail,
   type UserCompanyMembership,
 } from "../types/models";
 
@@ -169,11 +175,14 @@ export function observeCompany(
       }
       const d = snap.data();
       const rawRate = Number(d.exchangeRate || 0);
+      const rawEgpRate = Number(d.egpExchangeRate || 0);
       onData({
         id: snap.id,
         name: String(d.name || ""),
         inviteCode: String(d.inviteCode || ""),
         exchangeRate: rawRate > 0 ? rawRate : DEFAULT_USD_RATE,
+        egpExchangeRate: rawEgpRate > 0 ? rawEgpRate : DEFAULT_EGP_RATE,
+        baseCurrency: CurrencyCodes.normalizeForeign(String(d.baseCurrency || "USD")),
         currency: String(d.currency || "SDG"),
         ownerUid: String(d.ownerUid || ""),
         logoDataUrl: String(d.logoDataUrl || ""),
@@ -267,6 +276,32 @@ export function observeProductCosts(
         const costUsd = Number(data.costUsd || 0);
         const legacy = Number(data.costEgp || 0);
         map[key] = costUsd > 0 ? costUsd : legacy;
+      });
+      onData(map);
+    },
+    () => onData({})
+  );
+}
+
+export function observeProductCostDetails(
+  companyId: string,
+  onData: (costs: Record<string, ProductCostDetail>) => void
+): Unsubscribe {
+  return onSnapshot(
+    productCostsCol(companyId),
+    (snapshot) => {
+      const map: Record<string, ProductCostDetail> = {};
+      snapshot.docs.forEach((d) => {
+        const data = d.data();
+        const key = String(data.code || d.id);
+        const costUsd = Number(data.costUsd || 0) || Number(data.costEgp || 0);
+        const costCurrency = CurrencyCodes.normalizeForeign(String(data.costCurrency || "USD"));
+        const rawAmount = Number(data.costAmount || 0);
+        map[key] = {
+          costUsd,
+          costCurrency,
+          costAmount: rawAmount > 0 ? rawAmount : costUsd,
+        };
       });
       onData(map);
     },
@@ -375,13 +410,21 @@ export function observeInvoices(
           const subtotalSdg = Number(data.subtotalSdg || 0);
           const netTotalSdg = Number(data.netTotalSdg || 0);
           const discountSdg = Number(data.discountSdg || 0);
+          const refCurrency = CurrencyCodes.normalizeForeign(String(data.referenceCurrency || "USD"));
+          const rawInvCurrency = String(data.invoiceCurrency || "").trim();
+          const paymentStatus = String(data.paymentStatus || "نقدي");
+          const invCurrency: AnyCurrency = rawInvCurrency
+            ? CurrencyCodes.normalizeAny(rawInvCurrency)
+            : paymentStatus === PaymentMethods.CREDIT
+              ? refCurrency
+              : CurrencyCodes.SDG;
           return {
             docId: d.id,
             invoiceNo: String(data.invoiceNo || ""),
             date: String(data.date || ""),
             customerName: String(data.customerName || ""),
             customerPhone: String(data.customerPhone || ""),
-            paymentStatus: String(data.paymentStatus || "نقدي"),
+            paymentStatus,
             discountUsd: Number(data.discountUsd || 0) || (snapRate > 0 ? discountSdg / snapRate : 0),
             discountSdg,
             exchangeRateSnapshot: snapRate,
@@ -394,6 +437,13 @@ export function observeInvoices(
             paidAmountUsd: Number(data.paidAmountUsd || 0),
             paidAmountSdg: Number(data.paidAmountSdg || 0),
             bankakRef: String(data.bankakRef || ""),
+            invoiceCurrency: invCurrency,
+            referenceCurrency: refCurrency,
+            referenceRateSnapshot: Number(data.referenceRateSnapshot || 0),
+            subtotalRef: Number(data.subtotalRef || 0),
+            discountRef: Number(data.discountRef || 0),
+            netTotalRef: Number(data.netTotalRef || 0),
+            paidAmountRef: Number(data.paidAmountRef || 0),
             companyId: String(data.companyId || companyId),
             ceoUid: String(data.ceoUid || ""),
             createdByUid: String(data.createdByUid || ""),
@@ -773,6 +823,8 @@ export async function createCompany(params: {
     name: trimmedName,
     inviteCode,
     exchangeRate: DEFAULT_USD_RATE,
+    egpExchangeRate: DEFAULT_EGP_RATE,
+    baseCurrency: CurrencyCodes.USD,
     currency: "SDG",
     ownerUid: params.uid,
     ...(trimmedBankakNo ? { bankakAccountNumber: trimmedBankakNo } : {}),
@@ -929,6 +981,20 @@ export async function updateExchangeRate(companyId: string, newRate: number) {
   });
 }
 
+export async function updateEgpExchangeRate(companyId: string, newRate: number) {
+  await updateDoc(companyDocRef(companyId), {
+    egpExchangeRate: newRate,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function updateBaseCurrency(companyId: string, baseCurrency: ForeignCurrency) {
+  await updateDoc(companyDocRef(companyId), {
+    baseCurrency: CurrencyCodes.normalizeForeign(baseCurrency),
+    updatedAt: serverTimestamp(),
+  });
+}
+
 export async function setInviteCodeActive(inviteCode: string, isActive: boolean) {
   await updateDoc(doc(inviteCodesCol(), inviteCode), {
     isActive,
@@ -971,15 +1037,20 @@ export async function saveProduct(params: {
   manualQty: number;
   reorderLevel: number;
   costUsd: number;
+  costCurrency?: ForeignCurrency;
+  costAmount?: number;
   sellUsd: number;
+  sellSdgOverride?: number;
   exchangeRate: number;
 }) {
   const docId = await safeId(params.code, "P");
   const batch = writeBatch(requireDb());
   const safeRate = params.exchangeRate > 0 ? params.exchangeRate : DEFAULT_USD_RATE;
-  const sellUsd = Math.max(0, params.sellUsd);
+  const sellSdg = Math.max(0, params.sellSdgOverride ?? (params.sellUsd * safeRate));
+  const sellUsd = params.sellUsd > 0 ? params.sellUsd : safeRate > 0 ? sellSdg / safeRate : 0;
   const costUsd = Math.max(0, params.costUsd);
-  const sellSdg = sellUsd * safeRate;
+  const costCurrency = CurrencyCodes.normalizeForeign(params.costCurrency ?? "USD");
+  const costAmount = Math.max(0, params.costAmount ?? costUsd);
 
   if (params.isNew) {
     batch.set(doc(productsCol(params.companyId), docId), {
@@ -1010,6 +1081,8 @@ export async function saveProduct(params: {
     code: docId,
     costUsd,
     costEgp: costUsd,
+    costCurrency,
+    costAmount,
     ceoUid: params.ceoUid,
     updatedAt: serverTimestamp(),
   });
@@ -1117,6 +1190,9 @@ export async function createInvoice(params: {
   paidAmountUsd: number;
   bankakRef: string;
   exchangeRate: number;
+  egpRate?: number;
+  invoiceCurrency?: AnyCurrency;
+  referenceCurrency?: ForeignCurrency;
   cart: CartItem[];
   invoiceType: string;
 }): Promise<string> {
@@ -1125,30 +1201,33 @@ export async function createInvoice(params: {
   const invoiceId = `inv_${Date.now()}_${randomId("x", 6).slice(2)}`;
   const safeName = safeDisplayName(params.createdByName, null);
   const safeRate = params.exchangeRate > 0 ? params.exchangeRate : DEFAULT_USD_RATE;
+  const safeEgpRate = params.egpRate && params.egpRate > 0 ? params.egpRate : DEFAULT_EGP_RATE;
+  const refCurrency = CurrencyCodes.normalizeForeign(params.referenceCurrency ?? "USD");
+  const invCurrency = CurrencyCodes.normalizeAny(params.invoiceCurrency ?? "SDG");
+  const refRate = CurrencyCodes.rateFor(refCurrency, safeRate, safeEgpRate);
 
-  const subtotalUsd = params.cart.reduce((sum, item) => {
-    const unitUsd =
-      item.product.sellUsd > 0
-        ? item.product.sellUsd
-        : safeRate > 0
-          ? item.product.sellSdg / safeRate
-          : 0;
-    return sum + unitUsd * item.qty;
+  const subtotalSdg = params.cart.reduce((sum, item) => {
+    const unitSdg = item.product.sellSdg > 0 ? item.product.sellSdg : item.product.sellUsd * safeRate;
+    return sum + unitSdg * item.qty;
   }, 0);
   const discountUsd = Math.max(0, params.discountUsd);
-  const netTotalUsd = Math.max(0, subtotalUsd - discountUsd);
-  const paidUsd = Math.min(netTotalUsd, Math.max(0, params.paidAmountUsd));
-
-  const subtotalSdg = subtotalUsd * safeRate;
   const discountSdg = discountUsd * safeRate;
-  const netTotalSdg = netTotalUsd * safeRate;
+  const netTotalSdg = Math.max(0, subtotalSdg - discountSdg);
+  const subtotalUsd = safeRate > 0 ? subtotalSdg / safeRate : 0;
+  const netTotalUsd = safeRate > 0 ? netTotalSdg / safeRate : 0;
+  const paidUsd = Math.min(netTotalUsd, Math.max(0, params.paidAmountUsd));
   const paidAmountSdg = paidUsd * safeRate;
 
-  const totalCostUsd = params.cart.reduce(
-    (sum, item) => sum + item.product.costUsd * item.qty,
-    0
-  );
-  const totalCostSdg = totalCostUsd * safeRate;
+  const subtotalRef = refRate > 0 ? subtotalSdg / refRate : 0;
+  const discountRef = refRate > 0 ? discountSdg / refRate : 0;
+  const netTotalRef = refRate > 0 ? netTotalSdg / refRate : 0;
+  const paidAmountRef = refRate > 0 ? paidAmountSdg / refRate : 0;
+
+  const totalCostSdg = params.cart.reduce((sum, item) => {
+    const amount = item.product.costAmount > 0 ? item.product.costAmount : item.product.costUsd;
+    const unitCostSdg = item.product.costCurrency === "EGP" ? amount * safeEgpRate : amount * safeRate;
+    return sum + unitCostSdg * item.qty;
+  }, 0);
   const netProfitSdg = netTotalSdg - totalCostSdg;
 
   const lineDocIds = await Promise.all(
@@ -1156,18 +1235,13 @@ export async function createInvoice(params: {
   );
 
   const cloudLines = params.cart.map((item, idx) => {
-    const unitUsd =
-      item.product.sellUsd > 0
-        ? item.product.sellUsd
-        : safeRate > 0
-          ? item.product.sellSdg / safeRate
-          : 0;
+    const unitSdg = item.product.sellSdg > 0 ? item.product.sellSdg : item.product.sellUsd * safeRate;
     return {
       code: lineDocIds[idx],
       name: item.product.name.trim().slice(0, 160),
       qty: item.qty,
-      unitSellUsd: unitUsd,
-      unitSellSdg: unitUsd * safeRate,
+      unitSellUsd: safeRate > 0 ? unitSdg / safeRate : 0,
+      unitSellSdg: unitSdg,
     };
   });
 
@@ -1180,6 +1254,13 @@ export async function createInvoice(params: {
     discountSdg,
     discountUsd,
     exchangeRateSnapshot: safeRate,
+    invoiceCurrency: invCurrency,
+    referenceCurrency: refCurrency,
+    referenceRateSnapshot: refRate,
+    subtotalRef,
+    discountRef,
+    netTotalRef,
+    paidAmountRef,
     invoiceType: isProforma ? InvoiceTypes.PROFORMA : InvoiceTypes.FINAL,
     lines: cloudLines,
     subtotalSdg: Math.max(0, subtotalSdg),
@@ -1352,10 +1433,15 @@ export async function convertProformaToFinal(params: {
     }
 
     const trimmedRef = (params.bankakRef || "").trim().slice(0, 80);
+    const nextCurrency: AnyCurrency =
+      params.paymentStatus === PaymentMethods.CREDIT
+        ? CurrencyCodes.normalizeForeign(params.invoice.referenceCurrency)
+        : CurrencyCodes.SDG;
     tx.update(doc(invoicesCol(params.companyId), docId), {
       invoiceNo: params.newInvoiceNo.slice(0, 40),
       date: todayString(),
       paymentStatus: params.paymentStatus.slice(0, 40),
+      invoiceCurrency: nextCurrency,
       invoiceType: InvoiceTypes.FINAL,
       ...(trimmedRef ? { bankakRef: trimmedRef } : {}),
       updatedAt: serverTimestamp(),
@@ -1368,12 +1454,38 @@ export async function convertProformaToFinal(params: {
 export async function updateInvoicePaymentStatus(
   companyId: string,
   invoiceDocId: string,
-  newStatus: string
+  newStatus: string,
+  referenceCurrency: ForeignCurrency = "USD"
 ) {
+  const nextCurrency: AnyCurrency =
+    newStatus === PaymentMethods.CREDIT
+      ? CurrencyCodes.normalizeForeign(referenceCurrency)
+      : CurrencyCodes.SDG;
   await updateDoc(doc(invoicesCol(companyId), invoiceDocId), {
     paymentStatus: newStatus.slice(0, 40),
+    invoiceCurrency: nextCurrency,
     updatedAt: serverTimestamp(),
   });
+}
+
+export async function updateInvoiceCurrency(
+  companyId: string,
+  invoiceDocId: string,
+  newCurrency: AnyCurrency
+) {
+  const norm = CurrencyCodes.normalizeAny(newCurrency);
+  if (norm !== CurrencyCodes.SDG) {
+    await updateDoc(doc(invoicesCol(companyId), invoiceDocId), {
+      invoiceCurrency: norm,
+      referenceCurrency: norm,
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    await updateDoc(doc(invoicesCol(companyId), invoiceDocId), {
+      invoiceCurrency: norm,
+      updatedAt: serverTimestamp(),
+    });
+  }
 }
 
 export async function softDeleteInvoice(params: {

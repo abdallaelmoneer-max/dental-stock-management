@@ -21,7 +21,7 @@ import {
   observeLicenseRecord,
   observeMembers,
   observePlatformSalesConfig,
-  observeProductCosts,
+  observeProductCostDetails,
   observeProducts,
   restoreInvoice as repoRestoreInvoice,
   savePlatformSalesConfig as repoSaveSalesConfig,
@@ -30,13 +30,18 @@ import {
   setLicenseLocked as repoSetLicenseLocked,
   setMemberActive as repoSetMemberActive,
   softDeleteInvoice as repoSoftDeleteInvoice,
+  updateBaseCurrency as repoUpdateBaseCurrency,
   updateCompanySettings as repoUpdateCompanySettings,
   updateCustomerPhone as repoUpdateCustomerPhone,
+  updateEgpExchangeRate as repoUpdateEgpRate,
   updateExchangeRate as repoUpdateRate,
+  updateInvoiceCurrency as repoUpdateInvoiceCurrency,
   updateInvoicePaymentStatus as repoUpdatePaymentStatus,
 } from "../lib/repository";
 import { friendlyCloudErrorAr } from "../lib/errors";
 import {
+  CurrencyCodes,
+  DEFAULT_EGP_RATE,
   DEFAULT_USD_RATE,
   fmtNum,
   formatTimestampLabel,
@@ -47,6 +52,7 @@ import {
   isLicenseBlocked,
   PaymentMethods,
   StockStatus,
+  type AnyCurrency,
   type AppTab,
   type CartItem,
   type CloudInvoiceCostDoc,
@@ -56,10 +62,12 @@ import {
   type CustomerDebtSummary,
   type CustomerPayment,
   type CustomerRecord,
+  type ForeignCurrency,
   type Invoice,
   type LicenseRecord,
   type PlatformSalesConfig,
   type Product,
+  type ProductCostDetail,
   type UserCompanyMembership,
 } from "../types/models";
 
@@ -104,6 +112,9 @@ export function useWorkspace({
   const [inviteCode, setInviteCode] = useState(membership.inviteCode);
   const [isInviteCodeActive, setIsInviteCodeActive] = useState(true);
   const [exchangeRate, setExchangeRate] = useState(DEFAULT_USD_RATE);
+  const [egpExchangeRate, setEgpExchangeRate] = useState(DEFAULT_EGP_RATE);
+  const [baseCurrency, setBaseCurrency] = useState<ForeignCurrency>("USD");
+  const [proformaCurrency, setProformaCurrency] = useState<AnyCurrency>("SDG");
   const [founderUid, setFounderUid] = useState(membership.ceoUid);
   const [logoDataUrl, setLogoDataUrl] = useState("");
   const [primaryColorHex, setPrimaryColorHex] = useState("");
@@ -112,7 +123,7 @@ export function useWorkspace({
   const [bankakAccountName, setBankakAccountName] = useState("");
 
   const [rawProducts, setRawProducts] = useState<CloudProductDoc[]>([]);
-  const [productCosts, setProductCosts] = useState<Record<string, number>>({});
+  const [productCostDetails, setProductCostDetails] = useState<Record<string, ProductCostDetail>>({});
   const [customerRecords, setCustomerRecords] = useState<CustomerRecord[]>([]);
   const [customerPayments, setCustomerPayments] = useState<CustomerPayment[]>([]);
   const [rawInvoices, setRawInvoices] = useState<CloudInvoiceDoc[]>([]);
@@ -195,6 +206,10 @@ export function useWorkspace({
           if (cmp.inviteCode) setInviteCode(cmp.inviteCode);
           if (cmp.ownerUid) setFounderUid(cmp.ownerUid);
           if (cmp.exchangeRate > 0) setExchangeRate(cmp.exchangeRate);
+          if (cmp.egpExchangeRate > 0) setEgpExchangeRate(cmp.egpExchangeRate);
+          const nextBase = CurrencyCodes.normalizeForeign(cmp.baseCurrency);
+          setBaseCurrency(nextBase);
+          setProformaCurrency((prev) => (prev === "SDG" ? "SDG" : nextBase));
           setLogoDataUrl(cmp.logoDataUrl ?? "");
           setPrimaryColorHex(cmp.primaryColorHex ?? "");
           setAccentColorHex(cmp.accentColorHex ?? "");
@@ -212,7 +227,7 @@ export function useWorkspace({
         },
         (p) => setPendingFlags((prev) => ({ ...prev, products: p }))
       ),
-      observeProductCosts(companyId, setProductCosts),
+      observeProductCostDetails(companyId, setProductCostDetails),
       observeCustomers(companyId, (list) => {
         setCustomerRecords(list);
         setSelectedCustomer((prev) =>
@@ -312,6 +327,17 @@ export function useWorkspace({
     [customerRecords]
   );
 
+  const productCosts = useMemo(() => {
+    const map: Record<string, number> = {};
+    Object.entries(productCostDetails).forEach(([code, d]) => {
+      map[code] =
+        d.costCurrency === "EGP" && exchangeRate > 0
+          ? (d.costAmount * egpExchangeRate) / exchangeRate
+          : d.costUsd;
+    });
+    return map;
+  }, [productCostDetails, exchangeRate, egpExchangeRate]);
+
   const products: Product[] = useMemo(
     () =>
       rawProducts.map((p) => {
@@ -321,6 +347,9 @@ export function useWorkspace({
             : exchangeRate > 0
               ? p.sellSdg / exchangeRate
               : 0;
+        const detail = productCostDetails[p.code];
+        const costCurrency = detail?.costCurrency ?? "USD";
+        const costAmount = detail?.costAmount ?? 0;
         return {
           code: p.code,
           name: p.name,
@@ -331,9 +360,11 @@ export function useWorkspace({
           sellUsd: effUsd,
           sellSdg: p.sellSdg > 0 ? p.sellSdg : effUsd * exchangeRate,
           costUsd: productCosts[p.code] ?? 0,
+          costCurrency,
+          costAmount,
         };
       }),
-    [rawProducts, productCosts, exchangeRate]
+    [rawProducts, productCosts, productCostDetails, exchangeRate]
   );
 
   const { invoices, archivedInvoices } = useMemo(() => {
@@ -353,6 +384,7 @@ export function useWorkspace({
           unitCostUsd =
             ((l.unitSellSdg / inv.subtotalSdg) * costSnap.totalCostSdg) / snapRate;
         }
+        const unitSellSdg = l.unitSellSdg > 0 ? l.unitSellSdg : unitSellUsd * exchangeRate;
         return {
           code: l.code,
           name: l.name,
@@ -361,12 +393,14 @@ export function useWorkspace({
           unitCostUsd,
           lineTotalUsd: l.qty * unitSellUsd,
           lineCostUsd: l.qty * unitCostUsd,
-          unitSellSdg: unitSellUsd * exchangeRate,
-          lineTotalSdg: l.qty * unitSellUsd * exchangeRate,
+          unitSellSdg,
+          lineTotalSdg: l.qty * unitSellSdg,
         };
       });
       const subtotalUsd = lines.reduce((s, l) => s + l.lineTotalUsd, 0);
+      const subtotalSdgRaw = lines.reduce((s, l) => s + l.lineTotalSdg, 0);
       const discountUsd = inv.discountUsd > 0 ? inv.discountUsd : snapRate > 0 ? inv.discountSdg / snapRate : 0;
+      const discountSdg = inv.discountSdg > 0 ? inv.discountSdg : discountUsd * exchangeRate;
       const netTotalUsd = Math.max(0, subtotalUsd - discountUsd);
       const computedCostUsd = lines.reduce((s, l) => s + l.lineCostUsd, 0);
       const totalCostUsd =
@@ -375,10 +409,22 @@ export function useWorkspace({
           : snapRate > 0
             ? (costSnap?.totalCostSdg ?? 0) / snapRate
             : 0;
+      const totalCostSdg =
+        costSnap && costSnap.totalCostSdg > 0
+          ? costSnap.totalCostSdg
+          : totalCostUsd * snapRate;
+      const netTotalSdg = Math.max(0, subtotalSdgRaw - discountSdg);
+      const netProfitSdg = netTotalSdg - totalCostSdg;
       const netProfitUsd = netTotalUsd - totalCostUsd;
       const paidUsd = Math.min(netTotalUsd, Math.max(0, inv.paidAmountUsd));
       const remainingUsd = Math.max(0, netTotalUsd - paidUsd);
       const isProforma = inv.invoiceType === InvoiceTypes.PROFORMA;
+      const refCurrency = CurrencyCodes.normalizeForeign(inv.referenceCurrency ?? "USD");
+      const invCurrency = inv.invoiceCurrency
+        ? CurrencyCodes.normalizeAny(inv.invoiceCurrency)
+        : inv.paymentStatus === PaymentMethods.CREDIT
+          ? refCurrency
+          : CurrencyCodes.SDG;
 
       return {
         docId: inv.docId,
@@ -388,20 +434,29 @@ export function useWorkspace({
         customerPhone: inv.customerPhone,
         paymentStatus: inv.paymentStatus,
         discountUsd,
+        discountSdg,
         exchangeRateSnapshot: snapRate,
         invoiceType: inv.invoiceType,
+        invoiceCurrency: invCurrency,
+        referenceCurrency: refCurrency,
+        referenceRateSnapshot: inv.referenceRateSnapshot ?? 0,
+        subtotalRef: inv.subtotalRef ?? 0,
+        discountRef: inv.discountRef ?? 0,
+        netTotalRef: inv.netTotalRef ?? 0,
+        paidAmountRef: inv.paidAmountRef ?? 0,
         lines,
         subtotalUsd,
         netTotalUsd,
         totalCostUsd,
+        totalCostSdg,
         netProfitUsd,
         paidAmountUsd: paidUsd,
         paidAmountSdg: inv.paidAmountSdg,
         remainingUsd,
         bankakRef: inv.bankakRef,
-        subtotalSdg: subtotalUsd * exchangeRate,
-        netTotalSdg: netTotalUsd * exchangeRate,
-        netProfitSdg: netProfitUsd * exchangeRate,
+        subtotalSdg: subtotalSdgRaw,
+        netTotalSdg,
+        netProfitSdg,
         isProforma,
         isFinal: !isProforma,
         createdByUid: inv.createdByUid,
@@ -667,6 +722,34 @@ export function useWorkspace({
     }
   };
 
+  const updateEgpExchangeRate = async (newRate: number) => {
+    if (!(newRate > 0)) {
+      onToast("أدخل سعر صرف جنيه مصري صحيح أكبر من صفر", "error");
+      return;
+    }
+    try {
+      await repoUpdateEgpRate(companyId, newRate);
+      onToast(
+        `تم تحديث سعر صرف الجنيه المصري إلى ${fmtNum(newRate)} ج.س/ج.م`,
+        "success"
+      );
+    } catch (e) {
+      onToast(friendlyCloudErrorAr(e), "error");
+    }
+  };
+
+  const updateBaseCurrency = async (next: ForeignCurrency) => {
+    const norm = CurrencyCodes.normalizeForeign(next);
+    try {
+      await repoUpdateBaseCurrency(companyId, norm);
+      setBaseCurrency(norm);
+      setProformaCurrency((prev) => (prev === "SDG" ? "SDG" : norm));
+      onToast(`تم اعتماد ${CurrencyCodes.labelAr(norm)} كعملة مرجعية نشطة`, "success");
+    } catch (e) {
+      onToast(friendlyCloudErrorAr(e), "error");
+    }
+  };
+
   const addCustomer = async (
     name: string,
     phone = "",
@@ -773,10 +856,27 @@ export function useWorkspace({
     manualQty: number;
     reorderLevel: number;
     costUsd: number;
+    costCurrency?: ForeignCurrency;
+    costAmount?: number;
     sellUsd: number;
+    sellSdgOverride?: number;
   }) => {
+    const normCurrency = CurrencyCodes.normalizeForeign(params.costCurrency ?? baseCurrency);
+    const amount = params.costAmount ?? params.costUsd;
+    const safeUsdRate = exchangeRate > 0 ? exchangeRate : DEFAULT_USD_RATE;
+    const safeEgpRate = egpExchangeRate > 0 ? egpExchangeRate : DEFAULT_EGP_RATE;
+    const resolvedCostUsd =
+      normCurrency === "EGP" ? (amount * safeEgpRate) / safeUsdRate : amount;
     try {
-      await repoSaveProduct({ companyId, ceoUid, exchangeRate, ...params });
+      await repoSaveProduct({
+        companyId,
+        ceoUid,
+        exchangeRate: safeUsdRate,
+        ...params,
+        costUsd: resolvedCostUsd,
+        costCurrency: normCurrency,
+        costAmount: amount,
+      });
       onToast(`تم حفظ الصنف: ${params.name}`, "success");
     } catch (e) {
       onToast(friendlyCloudErrorAr(e), "error");
@@ -793,7 +893,10 @@ export function useWorkspace({
       manualQty: product.manualQty + addUnits,
       reorderLevel: product.reorderLevel,
       costUsd: product.costUsd,
+      costCurrency: product.costCurrency,
+      costAmount: product.costAmount,
       sellUsd: product.sellUsd,
+      sellSdgOverride: product.sellSdg,
     });
   };
 
@@ -817,15 +920,25 @@ export function useWorkspace({
       onToast("اختر العميل أولاً", "error");
       return;
     }
+    const isProforma = selectedInvoiceType === InvoiceTypes.PROFORMA;
     const invNo = nextInvoiceNo(selectedInvoiceType);
-    const safeRate = exchangeRate > 0 ? exchangeRate : 1;
+    const safeRate = exchangeRate > 0 ? exchangeRate : DEFAULT_USD_RATE;
+    const safeEgpRate = egpExchangeRate > 0 ? egpExchangeRate : DEFAULT_EGP_RATE;
     const discountSdg = Math.max(0, Number.parseFloat(discountText) || 0);
     const discountUsd = discountSdg / safeRate;
     const paidAmountSdg =
-      paymentMethod === PaymentMethods.CREDIT
+      !isProforma && paymentMethod === PaymentMethods.CREDIT
         ? Math.max(0, Number.parseFloat(initialPaidText) || 0)
         : 0;
     const paidAmountUsd = paidAmountSdg / safeRate;
+    const resolvedPaymentStatus = isProforma ? PaymentMethods.CASH : paymentMethod;
+    const resolvedInvoiceCurrency: AnyCurrency = isProforma
+      ? proformaCurrency === "SDG"
+        ? "SDG"
+        : baseCurrency
+      : paymentMethod === PaymentMethods.CREDIT
+        ? baseCurrency
+        : "SDG";
     const customerPhone =
       customerRecords.find((c) => c.name === selectedCustomer)?.phone ?? "";
 
@@ -839,11 +952,14 @@ export function useWorkspace({
         invoiceNo: invNo,
         customerName: selectedCustomer,
         customerPhone,
-        paymentStatus: paymentMethod,
+        paymentStatus: resolvedPaymentStatus,
         discountUsd,
         paidAmountUsd,
-        bankakRef: bankakRefText,
-        exchangeRate,
+        bankakRef: isProforma ? "" : bankakRefText,
+        exchangeRate: safeRate,
+        egpRate: safeEgpRate,
+        invoiceCurrency: resolvedInvoiceCurrency,
+        referenceCurrency: baseCurrency,
         cart,
         invoiceType: selectedInvoiceType,
       });
@@ -926,9 +1042,29 @@ export function useWorkspace({
     newStatus: string
   ) => {
     try {
-      await repoUpdatePaymentStatus(companyId, invoice.docId, newStatus);
+      await repoUpdatePaymentStatus(
+        companyId,
+        invoice.docId,
+        newStatus,
+        invoice.referenceCurrency
+      );
       onToast(
         `تم تحديث حالة الدفع للفاتورة ${invoice.invoiceNo} إلى ${newStatus}`,
+        "success"
+      );
+    } catch (e) {
+      onToast(friendlyCloudErrorAr(e), "error");
+    }
+  };
+
+  const updateInvoiceCurrency = async (
+    invoice: Invoice,
+    newCurrency: AnyCurrency
+  ) => {
+    try {
+      await repoUpdateInvoiceCurrency(companyId, invoice.docId, newCurrency);
+      onToast(
+        `تم تغيير عملة الفاتورة المبدئية إلى ${CurrencyCodes.labelAr(newCurrency)}`,
         "success"
       );
     } catch (e) {
@@ -1049,6 +1185,10 @@ export function useWorkspace({
     inviteCode,
     isInviteCodeActive,
     exchangeRate,
+    egpExchangeRate,
+    baseCurrency,
+    proformaCurrency,
+    setProformaCurrency,
     founderUid,
     logoDataUrl,
     primaryColorHex,
@@ -1107,6 +1247,8 @@ export function useWorkspace({
     clearCart,
     loadInvoiceIntoCart,
     updateExchangeRate,
+    updateEgpExchangeRate,
+    updateBaseCurrency,
     updateCompanySettings,
     addCustomer,
     updateCustomerPhone,
@@ -1118,6 +1260,7 @@ export function useWorkspace({
     saveCurrentInvoice,
     convertProformaToFinal,
     updateInvoicePaymentStatus,
+    updateInvoiceCurrency,
     softDeleteInvoice,
     restoreArchivedInvoice,
     toggleInviteCodeActive,

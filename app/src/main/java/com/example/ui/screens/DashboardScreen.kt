@@ -88,7 +88,23 @@ import com.example.ui.components.expressiveCardBorder
 import com.example.ui.components.expressiveCardColor
 import com.example.ui.components.livePressScale
 import com.example.ui.components.rememberBounceScale
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.platform.LocalContext
+import com.example.data.CurrencyCodes
+import com.example.data.CustomerRecord
+import com.example.data.DEFAULT_EGP_RATE
+import com.example.data.fmtCurrency
+import com.example.ui.components.CustomerFormDialog
+import com.example.ui.components.LiveFilterChip
+import com.example.ui.components.LiveIconButton
+import com.example.ui.components.MonthlySalesChartCard
+import com.example.ui.util.WhatsAppHelper
 import com.example.ui.theme.JakartaFontFamily
 import com.example.ui.theme.LocalA2Colors
 
@@ -96,9 +112,12 @@ import com.example.ui.theme.LocalA2Colors
 @Composable
 fun DashboardScreen(
     exchangeRate: Double,
+    egpExchangeRate: Double = DEFAULT_EGP_RATE,
+    baseCurrency: String = CurrencyCodes.USD,
     products: List<Product>,
     invoices: List<Invoice>,
     customers: List<String>,
+    customerRecords: List<CustomerRecord> = emptyList(),
     cartItemCount: Int,
     cartIsProforma: Boolean,
     isCeo: Boolean = true,
@@ -114,7 +133,10 @@ fun DashboardScreen(
     onOpenBranding: () -> Unit = {},
     onViewArchivedInvoices: () -> Unit = {},
     onUpdateRate: (Double) -> Unit,
-    onAddCustomer: (String) -> Unit,
+    onUpdateEgpRate: (Double) -> Unit = {},
+    onUpdateBaseCurrency: (String) -> Unit = {},
+    onAddCustomer: (String, String) -> Unit,
+    onUpdateCustomerPhone: (String, String) -> Unit = { _, _ -> },
     onStartNewSale: () -> Unit,
     onStartProformaInvoice: () -> Unit,
     onResumeCart: () -> Unit,
@@ -124,39 +146,45 @@ fun DashboardScreen(
     onViewAllInventory: () -> Unit
 ) {
     val a2 = LocalA2Colors.current
+    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
-    var rateText by remember(exchangeRate) { mutableStateOf(fmtNum(exchangeRate).replace(",", "")) }
-    var newCustomer by remember { mutableStateOf("") }
+    val normBase = CurrencyCodes.normalizeForeign(baseCurrency)
+    val safeUsdRate = if (exchangeRate > 0.0) exchangeRate else 1.0
+    val safeEgpRate = if (egpExchangeRate > 0.0) egpExchangeRate else DEFAULT_EGP_RATE
+    val activeBaseRate = CurrencyCodes.rateFor(normBase, safeUsdRate, safeEgpRate).coerceAtLeast(1.0)
 
-    fun submitExchangeRate() {
-        val parsed = rateText.trim().toDoubleOrNull()
-        if (parsed != null && parsed > 0) {
-            onUpdateRate(parsed)
-        } else {
-            onUpdateRate(-1.0)
+    var usdRateText by remember(exchangeRate) { mutableStateOf(fmtNum(exchangeRate).replace(",", "")) }
+    var egpRateText by remember(egpExchangeRate) { mutableStateOf(fmtNum(egpExchangeRate).replace(",", "")) }
+    var pendingRateConfirm by remember { mutableStateOf<Pair<String, Double>?>(null) }
+
+    var showAddCustomerDialog by remember { mutableStateOf(false) }
+    var editingCustomer by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var customerSearch by remember { mutableStateOf("") }
+
+    fun submitRate(curr: String, rawText: String, currentVal: Double) {
+        val parsed = rawText.replace(",", "").trim().toDoubleOrNull()
+        if (parsed == null || parsed <= 0.0) {
+            if (curr == CurrencyCodes.EGP) onUpdateEgpRate(-1.0) else onUpdateRate(-1.0)
+            return
         }
+        val jumpRatio = if (currentVal > 0.0) kotlin.math.abs(parsed - currentVal) / currentVal else 0.0
+        if (jumpRatio > 0.30) {
+            pendingRateConfirm = curr to parsed
+            return
+        }
+        if (curr == CurrencyCodes.EGP) onUpdateEgpRate(parsed) else onUpdateRate(parsed)
         focusManager.clearFocus()
         keyboardController?.hide()
     }
 
-    fun submitNewCustomer() {
-        if (newCustomer.isNotBlank()) {
-            onAddCustomer(newCustomer.trim())
-            newCustomer = ""
-            focusManager.clearFocus()
-            keyboardController?.hide()
-        }
-    }
-
     val finalInvoices = remember(invoices) { invoices.filter { it.isFinal } }
     val proformaCount = remember(invoices) { invoices.count { it.isProforma } }
-    val totalRetailUsd = remember(products, exchangeRate) { products.sumOf { it.totalRetailUsd(exchangeRate) } }
-    val totalCostUsd = remember(products) { products.sumOf { it.totalCostUsd() } }
-    val totalRetailSdg = remember(totalRetailUsd, exchangeRate) { totalRetailUsd * exchangeRate }
-    val totalCostSdg = remember(totalCostUsd, exchangeRate) { totalCostUsd * exchangeRate }
+    val totalRetailSdg = remember(products, safeUsdRate) { products.sumOf { it.sellInSdg(safeUsdRate) * it.currentQty } }
+    val totalCostSdg = remember(products, safeUsdRate, safeEgpRate) { products.sumOf { it.costInSdg(safeUsdRate, safeEgpRate) * it.currentQty } }
+    val totalRetailBase = remember(totalRetailSdg, activeBaseRate) { totalRetailSdg / activeBaseRate }
+    val totalCostBase = remember(totalCostSdg, activeBaseRate) { totalCostSdg / activeBaseRate }
     val outCount = remember(products) { products.count { it.currentQty <= 0 } }
     val lowCount = remember(products) { products.count { it.currentQty in 1..it.reorderLevel } }
     val lowOrOutProducts = remember(products) {
@@ -166,9 +194,24 @@ fun DashboardScreen(
     }
     val realizedSalesUsd = remember(finalInvoices) { finalInvoices.sumOf { it.effectiveNetTotalUsd } }
     val realizedProfitUsd = remember(finalInvoices) { finalInvoices.sumOf { it.netProfitUsd } }
-    val realizedSalesSdg = remember(realizedSalesUsd, exchangeRate) { realizedSalesUsd * exchangeRate }
-    val realizedProfitSdg = remember(realizedProfitUsd, exchangeRate) { realizedProfitUsd * exchangeRate }
-    val rateBounce = rememberBounceScale(exchangeRate)
+    val realizedSalesSdg = remember(realizedSalesUsd, safeUsdRate) { realizedSalesUsd * safeUsdRate }
+    val realizedProfitSdg = remember(realizedProfitUsd, safeUsdRate) { realizedProfitUsd * safeUsdRate }
+    val realizedSalesBase = remember(realizedSalesSdg, activeBaseRate) { realizedSalesSdg / activeBaseRate }
+    val realizedProfitBase = remember(realizedProfitSdg, activeBaseRate) { realizedProfitSdg / activeBaseRate }
+    val totalReceivablesSdg = remember(totalReceivablesUsd, safeUsdRate) { totalReceivablesUsd * safeUsdRate }
+    val totalReceivablesBase = remember(totalReceivablesSdg, activeBaseRate) { totalReceivablesSdg / activeBaseRate }
+    val customerPhoneMap = remember(customerRecords) {
+        customerRecords.associate { it.name.trim().lowercase() to it.phone }
+    }
+    val filteredCustomers = remember(customers, customerSearch, customerPhoneMap) {
+        val q = customerSearch.trim()
+        if (q.isEmpty()) customers
+        else customers.filter { name ->
+            name.contains(q, ignoreCase = true) ||
+                (customerPhoneMap[name.trim().lowercase()]?.contains(q, ignoreCase = true) == true)
+        }
+    }
+    val rateBounce = rememberBounceScale(activeBaseRate)
     val rateSpin = remember { Animatable(0f) }
     val firstRateRun = remember { booleanArrayOf(true) }
     LaunchedEffect(exchangeRate) {
@@ -286,7 +329,7 @@ fun DashboardScreen(
                                         )
                                     }
                                     Text(
-                                        text = com.example.data.fmtUsd(realizedSalesUsd),
+                                        text = fmtCurrency(realizedSalesBase, normBase),
                                         style = MaterialTheme.typography.displayMedium,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = Color.White,
@@ -333,19 +376,19 @@ fun DashboardScreen(
                                             horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
                                             Text(
-                                                text = "سعر الدولار",
+                                                text = if (normBase == CurrencyCodes.EGP) "سعر المصري" else "سعر الدولار",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = a2.brandAccentBright
                                             )
                                             Text(
-                                                text = fmtNum(exchangeRate),
+                                                text = fmtNum(activeBaseRate),
                                                 fontFamily = JakartaFontFamily,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 fontSize = 18.sp,
                                                 color = Color.White
                                             )
                                             Text(
-                                                text = "ج.س / 1$",
+                                                text = "ج.س / 1 ${CurrencyCodes.symbol(normBase)}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = Color.White.copy(alpha = 0.82f)
                                             )
@@ -393,7 +436,7 @@ fun DashboardScreen(
                                         }
                                         Column(horizontalAlignment = Alignment.End) {
                                             Text(
-                                                text = com.example.data.fmtUsd(realizedProfitUsd),
+                                                text = fmtCurrency(realizedProfitBase, normBase),
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 color = Color.White
@@ -598,20 +641,20 @@ fun DashboardScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.AccountBalanceWallet,
-                                    contentDescription = "دفتر الذمم والآجل بالدولار",
+                                    contentDescription = "دفتر الديون والآجل",
                                     tint = if (totalReceivablesUsd > 0.01) a2.lowStockFg else MaterialTheme.colorScheme.primary
                                 )
                             }
                             Column {
                                 Text(
-                                    text = "الذمم والآجل المثبّت بالدولار",
+                                    text = "الديون والآجل (${CurrencyCodes.shortLabelAr(normBase)})",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = if (totalReceivablesUsd > 0.01) a2.lowStockFg else MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = if (debtorsCount > 0) {
-                                        "$debtorsCount عميل • ≈ ${fmtNum(totalReceivablesUsd * exchangeRate)} ج.س بسعر اليوم"
+                                        "$debtorsCount عميل • ≈ ${fmtNum(totalReceivablesSdg)} ج.س بسعر اليوم"
                                     } else {
                                         "اضغط لتسجيل الدفعات أو تذكير العيادات عبر واتساب"
                                     },
@@ -626,7 +669,7 @@ fun DashboardScreen(
                             color = if (totalReceivablesUsd > 0.01) a2.lowStockFg else MaterialTheme.colorScheme.primaryContainer
                         ) {
                             Text(
-                                text = com.example.data.fmtUsd(totalReceivablesUsd),
+                                text = fmtCurrency(totalReceivablesBase, normBase),
                                 fontFamily = JakartaFontFamily,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (totalReceivablesUsd > 0.01) Color.White else MaterialTheme.colorScheme.onPrimaryContainer,
@@ -842,7 +885,7 @@ fun DashboardScreen(
                         ) {
                             KpiMetricCard(
                                 title = "قيمة المخزون (بيع)",
-                                value = com.example.data.fmtUsd(totalRetailUsd),
+                                value = fmtCurrency(totalRetailBase, normBase),
                                 subtitle = "≈ ${fmtNum(totalRetailSdg)} ج.س",
                                 icon = Icons.Default.PointOfSale,
                                 accentColor = MaterialTheme.colorScheme.primary,
@@ -851,7 +894,7 @@ fun DashboardScreen(
                             )
                             KpiMetricCard(
                                 title = "قيمة المخزون (تكلفة)",
-                                value = com.example.data.fmtUsd(totalCostUsd),
+                                value = fmtCurrency(totalCostBase, normBase),
                                 subtitle = "≈ ${fmtNum(totalCostSdg)} ج.س",
                                 icon = Icons.Default.AccountBalanceWallet,
                                 accentColor = a2.proformaAccent,
@@ -886,99 +929,262 @@ fun DashboardScreen(
                 }
             }
 
-            // 3. Exchange Rate Tonal Card (CEO only)
+            // 2.5 Monthly Sales & Profit Chart (CEO only)
             if (isCeo) {
-            item(key = "exchange_rate") {
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = expressiveCardColor(),
-                    tonalElevation = if (a2.isDark) 2.dp else 1.dp,
-                    border = expressiveCardBorder()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CurrencyExchange,
-                                    contentDescription = "سعر الصرف",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.graphicsLayer { rotationZ = rateSpin.value }
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "سعر صرف الدولار في السوق (USD → SDG)",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "يُحدّث تلقائياً معادل بنكك وقيمة الذمم الآجلة المثبّتة بالدولار.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                item(key = "monthly_sales_chart") {
+                    MonthlySalesChartCard(
+                        invoices = invoices,
+                        usdRate = safeUsdRate,
+                        egpRate = safeEgpRate,
+                        baseCurrency = normBase
+                    )
+                }
+            }
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            // 3. Refined Dual Reference Currency & Exchange Rate Card (CEO only)
+            if (isCeo) {
+                item(key = "exchange_rate") {
+                    val isUsdActive = normBase == CurrencyCodes.USD
+                    val usdDirty = (usdRateText.replace(",", "").trim().toDoubleOrNull()?.let { kotlin.math.abs(it - exchangeRate) > 0.001 } ?: true)
+                    val egpDirty = (egpRateText.replace(",", "").trim().toDoubleOrNull()?.let { kotlin.math.abs(it - egpExchangeRate) > 0.001 } ?: true)
+                    val previewUsd = usdRateText.replace(",", "").trim().toDoubleOrNull()?.takeIf { it > 0.0 } ?: safeUsdRate
+                    val previewEgp = egpRateText.replace(",", "").trim().toDoubleOrNull()?.takeIf { it > 0.0 } ?: safeEgpRate
+
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = expressiveCardColor(),
+                        tonalElevation = if (a2.isDark) 2.dp else 1.dp,
+                        border = expressiveCardBorder()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            OutlinedTextField(
-                                value = rateText,
-                                onValueChange = { rateText = it },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("exchange_rate_input"),
-                                singleLine = true,
-                                shape = CircleShape,
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Decimal,
-                                    imeAction = ImeAction.Done
-                                ),
-                                keyboardActions = KeyboardActions(
-                                    onDone = { submitExchangeRate() }
-                                ),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    unfocusedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-                                    focusedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                    unfocusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.50f),
-                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                    unfocusedLabelColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                                    focusedLabelColor = MaterialTheme.colorScheme.primary,
-                                    cursorColor = MaterialTheme.colorScheme.primary
-                                ),
-                                label = { Text("سعر الصرف الحالي") },
-                                suffix = { Text("ج.س") }
-                            )
-                            val updateRateInteraction = remember { MutableInteractionSource() }
-                            Button(
-                                onClick = { submitExchangeRate() },
-                                interactionSource = updateRateInteraction,
-                                modifier = Modifier
-                                    .height(54.dp)
-                                    .livePressScale(updateRateInteraction, 0.92f)
-                                    .testTag("update_rate_button"),
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 22.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text("تحديث", fontWeight = FontWeight.Bold)
+                                Box(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CurrencyExchange,
+                                        contentDescription = "سعر الصرف",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.graphicsLayer { rotationZ = rateSpin.value }
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = "العملة المرجعية وأسعار الصرف",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "حقل مستقل لكل عملة — يتحدث الجنيه وبنكك والديون فوراً.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            // Active Reference Currency Toggle
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                LiveFilterChip(
+                                    selected = isUsdActive,
+                                    onClick = { if (!isUsdActive) onUpdateBaseCurrency(CurrencyCodes.USD) },
+                                    label = {
+                                        Text(
+                                            text = if (isUsdActive) "دولار (USD $) • النشط" else "دولار (USD $)",
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("base_currency_USD")
+                                )
+                                LiveFilterChip(
+                                    selected = !isUsdActive,
+                                    onClick = { if (isUsdActive) onUpdateBaseCurrency(CurrencyCodes.EGP) },
+                                    label = {
+                                        Text(
+                                            text = if (!isUsdActive) "جنيه مصري (ج.م) • النشط" else "جنيه مصري (EGP ج.م)",
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("base_currency_EGP")
+                                )
+                            }
+
+                            // Separate USD -> SDG Equation Input
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = if (isUsdActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(
+                                    width = if (isUsdActive) 1.5.dp else 1.dp,
+                                    color = if (isUsdActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "1 $ (دولار) = ج.س",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (isUsdActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (isUsdActive) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.primary
+                                            ) {
+                                                Text(
+                                                    text = "النشط حالياً",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onPrimary,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = usdRateText,
+                                            onValueChange = { usdRateText = it },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("exchange_rate_input"),
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(14.dp),
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Decimal,
+                                                imeAction = ImeAction.Done
+                                            ),
+                                            keyboardActions = KeyboardActions(
+                                                onDone = { submitRate(CurrencyCodes.USD, usdRateText, exchangeRate) }
+                                            ),
+                                            suffix = { Text("ج.س") }
+                                        )
+                                        Button(
+                                            onClick = { submitRate(CurrencyCodes.USD, usdRateText, exchangeRate) },
+                                            enabled = usdDirty,
+                                            shape = CircleShape,
+                                            modifier = Modifier
+                                                .height(50.dp)
+                                                .testTag("update_rate_button")
+                                        ) {
+                                            Text("حفظ", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    Text(
+                                        text = "معاينة: 100 $ = ${fmtNum(previewUsd * 100)} ج.س",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            // Separate EGP -> SDG Equation Input
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = if (!isUsdActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(
+                                    width = if (!isUsdActive) 1.5.dp else 1.dp,
+                                    color = if (!isUsdActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "1 ج.م (جنيه مصري) = ج.س",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (!isUsdActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (!isUsdActive) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.primary
+                                            ) {
+                                                Text(
+                                                    text = "النشط حالياً",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onPrimary,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = egpRateText,
+                                            onValueChange = { egpRateText = it },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("egp_exchange_rate_input"),
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(14.dp),
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Decimal,
+                                                imeAction = ImeAction.Done
+                                            ),
+                                            keyboardActions = KeyboardActions(
+                                                onDone = { submitRate(CurrencyCodes.EGP, egpRateText, egpExchangeRate) }
+                                            ),
+                                            suffix = { Text("ج.س") }
+                                        )
+                                        Button(
+                                            onClick = { submitRate(CurrencyCodes.EGP, egpRateText, egpExchangeRate) },
+                                            enabled = egpDirty,
+                                            shape = CircleShape,
+                                            modifier = Modifier
+                                                .height(50.dp)
+                                                .testTag("update_egp_rate_button")
+                                        ) {
+                                            Text("حفظ", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    Text(
+                                        text = "معاينة: 100 ج.م = ${fmtNum(previewEgp * 100)} ج.س",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
             }
 
             // 4. Low / Out of Stock Quick Alert Strip
@@ -1059,7 +1265,7 @@ fun DashboardScreen(
                 }
             }
 
-            // 5. Customers Directory Tonal Card
+            // 5. Unified Customers Directory Tonal Card
             item(key = "customers_card") {
                 Surface(
                     shape = RoundedCornerShape(28.dp),
@@ -1069,100 +1275,135 @@ fun DashboardScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(a2.inStockBg),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Groups,
-                                    contentDescription = "العملاء",
-                                    tint = a2.inStockFg
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "دليل العملاء والعيادات (${customers.size})",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "أضف أطباء أو مراكز لإصدار الفواتير وعروض الأسعار",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(a2.inStockBg),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Groups,
+                                        contentDescription = "العملاء",
+                                        tint = a2.inStockFg
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = "دليل العملاء والعيادات (${customers.size})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "اضغط لإضافة عميل مع رقم واتساب اختياري",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        Button(
+                            onClick = { showAddCustomerDialog = true },
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("dashboard_add_customer_button")
                         ) {
+                            Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("إضافة عميل جديد", fontWeight = FontWeight.ExtraBold)
+                        }
+
+                        if (customers.size > 5) {
                             OutlinedTextField(
-                                value = newCustomer,
-                                onValueChange = { newCustomer = it },
+                                value = customerSearch,
+                                onValueChange = { customerSearch = it },
+                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = "بحث") },
+                                trailingIcon = {
+                                    if (customerSearch.isNotEmpty()) {
+                                        LiveIconButton(onClick = { customerSearch = "" }) {
+                                            Icon(Icons.Default.Close, contentDescription = "مسح البحث")
+                                        }
+                                    }
+                                },
+                                placeholder = { Text("ابحث بالاسم أو رقم الهاتف...") },
+                                singleLine = true,
+                                shape = CircleShape,
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .onFocusChanged { focusState ->
-                                        if (focusState.isFocused) {
-                                            coroutineScope.launch {
-                                                delay(260)
-                                                val lastIdx = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
-                                                listState.animateScrollToItem(lastIdx)
+                                    .fillMaxWidth()
+                                    .testTag("dashboard_customer_search_input")
+                            )
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            filteredCustomers.forEach { customer ->
+                                val phone = customerPhoneMap[customer.trim().lowercase()].orEmpty()
+                                val hasPhone = phone.isNotBlank()
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = customer,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = if (hasPhone) phone else "بدون رقم واتساب",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (hasPhone) a2.inStockFg else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (hasPhone) {
+                                                LiveIconButton(
+                                                    onClick = {
+                                                        WhatsAppHelper.openWhatsApp(context, phone, "مرحباً $customer")
+                                                    }
+                                                ) {
+                                                    Icon(
+                                                        Icons.Default.Chat,
+                                                        contentDescription = "فتح محادثة واتساب",
+                                                        tint = Color(0xFF1B8A5A)
+                                                    )
+                                                }
+                                            }
+                                            LiveIconButton(
+                                                onClick = { editingCustomer = customer to phone }
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Edit,
+                                                    contentDescription = "تعديل رقم $customer",
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
                                             }
                                         }
                                     }
-                                    .testTag("dashboard_add_customer_input"),
-                                singleLine = true,
-                                shape = CircleShape,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(onDone = { submitNewCustomer() }),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    unfocusedBorderColor = Color.Transparent
-                                ),
-                                label = { Text("اسم الطبيب أو المركز الطبي") }
-                            )
-                            val addCustomerInteraction = remember { MutableInteractionSource() }
-                            FilledTonalButton(
-                                onClick = { submitNewCustomer() },
-                                interactionSource = addCustomerInteraction,
-                                modifier = Modifier
-                                    .size(54.dp)
-                                    .livePressScale(addCustomerInteraction, 0.9f)
-                                    .testTag("dashboard_add_customer_button"),
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(0.dp)
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = "إضافة عميل")
-                            }
-                        }
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            customers.forEach { customer ->
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainer
-                                ) {
-                                    Text(
-                                        text = customer,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                    )
                                 }
                             }
                         }
@@ -1170,5 +1411,57 @@ fun DashboardScreen(
                 }
             }
         }
+    }
+
+    if (showAddCustomerDialog) {
+        CustomerFormDialog(
+            isEditing = false,
+            existingNames = customers,
+            onDismiss = { showAddCustomerDialog = false },
+            onSave = { name, phone ->
+                onAddCustomer(name, phone)
+                showAddCustomerDialog = false
+            }
+        )
+    }
+
+    editingCustomer?.let { (name, phone) ->
+        CustomerFormDialog(
+            isEditing = true,
+            initialName = name,
+            initialPhone = phone,
+            onDismiss = { editingCustomer = null },
+            onSave = { _, newPhone ->
+                onUpdateCustomerPhone(name, newPhone)
+                editingCustomer = null
+            }
+        )
+    }
+
+    pendingRateConfirm?.let { (curr, newVal) ->
+        AlertDialog(
+            onDismissRequest = { pendingRateConfirm = null },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("تأكيد تغيير سعر الصرف", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "السعر الجديد (${fmtNum(newVal)} ج.س لـ 1 ${CurrencyCodes.symbol(curr)}) يختلف بأكثر من 30% عن السعر الحالي. هل تريد اعتماده؟"
+                )
+            },
+            confirmButton = {
+                Button(
+                    shape = CircleShape,
+                    onClick = {
+                        if (curr == CurrencyCodes.EGP) onUpdateEgpRate(newVal) else onUpdateRate(newVal)
+                        pendingRateConfirm = null
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                    }
+                ) { Text("تأكيد الحفظ", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRateConfirm = null }) { Text("إلغاء") }
+            }
+        )
     }
 }

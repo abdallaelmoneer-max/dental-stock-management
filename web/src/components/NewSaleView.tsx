@@ -11,22 +11,32 @@ import {
   X,
 } from "lucide-react";
 import {
+  CurrencyCodes,
+  DEFAULT_EGP_RATE,
+  DEFAULT_USD_RATE,
+  fmtCurrency,
   fmtNum,
-  fmtUsd,
+  getCostSdg,
   getCurrentQty,
   getEffectiveSellUsd,
   getStockStatus,
   InvoiceTypes,
   PaymentMethods,
+  type AnyCurrency,
   type CartItem,
+  type ForeignCurrency,
   type Product,
 } from "../types/models";
-import { ModalShell, StockStatusPill } from "./BrandUI";
+import { StockStatusPill } from "./BrandUI";
+import { CustomerFormModal } from "./CustomerFormModal";
 
 export function NewSaleView({
   products,
   customers,
   exchangeRate,
+  egpExchangeRate,
+  baseCurrency,
+  proformaCurrency,
   invoiceType,
   selectedCustomer,
   paymentMethod,
@@ -36,6 +46,7 @@ export function NewSaleView({
   cart,
   isSaving,
   onInvoiceTypeChange,
+  onProformaCurrencyChange,
   onSelectCustomer,
   onAddCustomer,
   onSelectPaymentMethod,
@@ -52,6 +63,9 @@ export function NewSaleView({
   products: Product[];
   customers: string[];
   exchangeRate: number;
+  egpExchangeRate: number;
+  baseCurrency: ForeignCurrency;
+  proformaCurrency: AnyCurrency;
   invoiceType: string;
   selectedCustomer: string;
   paymentMethod: string;
@@ -61,6 +75,7 @@ export function NewSaleView({
   cart: CartItem[];
   isSaving: boolean;
   onInvoiceTypeChange: (t: string) => void;
+  onProformaCurrencyChange: (c: AnyCurrency) => void;
   onSelectCustomer: (c: string) => void;
   onAddCustomer: (c: string, phone: string) => void;
   onSelectPaymentMethod: (m: string) => void;
@@ -77,10 +92,20 @@ export function NewSaleView({
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("الكل");
   const [showAddCustomer, setShowAddCustomer] = useState(false);
-  const [newCustomer, setNewCustomer] = useState("");
-  const [newCustomerPhone, setNewCustomerPhone] = useState("");
 
   const isProforma = invoiceType === InvoiceTypes.PROFORMA;
+  const activeProformaCurrency: AnyCurrency =
+    proformaCurrency === "SDG" ? "SDG" : baseCurrency;
+  const safeUsdRate = exchangeRate > 0 ? exchangeRate : DEFAULT_USD_RATE;
+  const safeEgpRate = egpExchangeRate > 0 ? egpExchangeRate : DEFAULT_EGP_RATE;
+  const activeBaseRate = CurrencyCodes.rateFor(baseCurrency, safeUsdRate, safeEgpRate);
+  const displayCurrency: AnyCurrency = isProforma
+    ? activeProformaCurrency
+    : paymentMethod === PaymentMethods.CREDIT
+      ? baseCurrency
+      : "SDG";
+  const isForeignDisplay = displayCurrency !== "SDG";
+  const displayRate = CurrencyCodes.rateFor(displayCurrency, safeUsdRate, safeEgpRate);
   const categories = useMemo(
     () => ["الكل", ...Array.from(new Set(products.map((p) => p.category))).sort()],
     [products]
@@ -103,27 +128,30 @@ export function NewSaleView({
     () => new Map(cart.map((i) => [i.product.code, i.qty])),
     [cart]
   );
-  const safeRate = exchangeRate > 0 ? exchangeRate : 1;
+  const safeRate = safeUsdRate;
   const subtotalUsd = cart.reduce(
     (s, i) => s + getEffectiveSellUsd(i.product, safeRate) * i.qty,
     0
   );
   const subtotalSdg = subtotalUsd * safeRate;
   const discountSdg = Math.max(0, Number.parseFloat(discountText) || 0);
-  const discountUsd = discountSdg / safeRate;
   const netTotalSdg = Math.max(0, subtotalSdg - discountSdg);
-  const netTotalUsd = Math.max(0, subtotalUsd - discountUsd);
   const paidSdg =
-    paymentMethod === PaymentMethods.CREDIT
+    !isProforma && paymentMethod === PaymentMethods.CREDIT
       ? Math.min(netTotalSdg, Math.max(0, Number.parseFloat(initialPaidText) || 0))
       : 0;
   const remainingSdg = Math.max(0, netTotalSdg - paidSdg);
-  const totalCostUsd = cart.reduce(
-    (s, i) => s + (i.product.costUsd || 0) * i.qty,
+  const totalCostSdg = cart.reduce(
+    (s, i) => s + getCostSdg(i.product, safeUsdRate, safeEgpRate) * i.qty,
     0
   );
-  const netProfitUsd = netTotalUsd - totalCostUsd;
-  const isProfit = netProfitUsd >= -0.005;
+  const totalCostRef = activeBaseRate > 0 ? totalCostSdg / activeBaseRate : 0;
+  const netTotalRef = activeBaseRate > 0 ? netTotalSdg / activeBaseRate : 0;
+  const netProfitRef = netTotalRef - totalCostRef;
+  const isProfit = netProfitRef >= -0.005;
+  const subtotalDisplay = isForeignDisplay ? subtotalSdg / displayRate : subtotalSdg;
+  const discountDisplay = isForeignDisplay ? discountSdg / displayRate : discountSdg;
+  const netTotalDisplay = isForeignDisplay ? netTotalSdg / displayRate : netTotalSdg;
 
   return (
     <div className="mx-auto grid w-full max-w-7xl grid-cols-1 gap-4 p-4 pb-28 lg:grid-cols-12 lg:p-6 lg:pb-8">
@@ -270,7 +298,7 @@ export function NewSaleView({
                       className="font-latin text-[11px]"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      داخلي: {fmtUsd(sellUsd)}
+                      داخلي: {fmtCurrency((sellUsd * safeRate) / activeBaseRate, baseCurrency)}
                     </p>
                   </div>
 
@@ -409,37 +437,66 @@ export function NewSaleView({
               className="text-xs font-bold"
               style={{ color: "var(--text-secondary)" }}
             >
-              {isProforma ? "طريقة الدفع المقترحة" : "طريقة الدفع"}
+              {isProforma ? "عملة عرض السعر (الفاتورة المبدئية)" : "طريقة الدفع"}
             </label>
-            <div className="grid grid-cols-3 gap-2">
-              {PaymentMethods.all.map((m) => {
-                const active = paymentMethod === m;
-                return (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => onSelectPaymentMethod(m)}
-                    className="min-h-[44px] rounded-full border text-xs font-bold cursor-pointer"
-                    style={{
-                      background: active
-                        ? "var(--primary-container)"
-                        : "var(--bg-surface-low)",
-                      color: active
-                        ? "var(--on-primary-container)"
-                        : "var(--text-primary)",
-                      borderColor: active
-                        ? "var(--primary)"
-                        : "var(--border-subtle)",
-                    }}
-                  >
-                    {m}
-                  </button>
-                );
-              })}
-            </div>
+            {isProforma ? (
+              <div className="grid grid-cols-2 gap-2">
+                {(["SDG", baseCurrency] as const).map((code) => {
+                  const active = activeProformaCurrency === code;
+                  return (
+                    <button
+                      key={code}
+                      type="button"
+                      onClick={() => onProformaCurrencyChange(code)}
+                      className="min-h-[46px] rounded-full border px-3 text-xs font-extrabold cursor-pointer"
+                      style={{
+                        background: active
+                          ? "var(--primary-container)"
+                          : "var(--bg-surface-low)",
+                        color: active
+                          ? "var(--on-primary-container)"
+                          : "var(--text-primary)",
+                        borderColor: active
+                          ? "var(--primary)"
+                          : "var(--border-subtle)",
+                      }}
+                    >
+                      {CurrencyCodes.labelAr(code)}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                {PaymentMethods.all.map((m) => {
+                  const active = paymentMethod === m;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => onSelectPaymentMethod(m)}
+                      className="min-h-[44px] rounded-full border text-xs font-bold cursor-pointer"
+                      style={{
+                        background: active
+                          ? "var(--primary-container)"
+                          : "var(--bg-surface-low)",
+                        color: active
+                          ? "var(--on-primary-container)"
+                          : "var(--text-primary)",
+                        borderColor: active
+                          ? "var(--primary)"
+                          : "var(--border-subtle)",
+                      }}
+                    >
+                      {m}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          {paymentMethod === PaymentMethods.CREDIT && (
+          {!isProforma && paymentMethod === PaymentMethods.CREDIT && (
             <div className="flex items-center justify-between gap-3">
               <label
                 className="text-xs font-bold"
@@ -463,21 +520,22 @@ export function NewSaleView({
             </div>
           )}
 
-          {(paymentMethod === PaymentMethods.BANKAK ||
-            paymentMethod === PaymentMethods.CREDIT) && (
-            <input
-              type="text"
-              value={bankakRefText}
-              onChange={(e) => onBankakRefChange(e.target.value)}
-              placeholder="رقم عملية بنكك (اختياري)"
-              className="font-latin min-h-[42px] w-full rounded-2xl border px-3.5 text-xs font-bold outline-none"
-              style={{
-                background: "var(--bg-surface-low)",
-                borderColor: "var(--border-subtle)",
-                color: "var(--text-primary)",
-              }}
-            />
-          )}
+          {!isProforma &&
+            (paymentMethod === PaymentMethods.BANKAK ||
+              paymentMethod === PaymentMethods.CREDIT) && (
+              <input
+                type="text"
+                value={bankakRefText}
+                onChange={(e) => onBankakRefChange(e.target.value)}
+                placeholder="رقم عملية بنكك (اختياري)"
+                className="font-latin min-h-[42px] w-full rounded-2xl border px-3.5 text-xs font-bold outline-none"
+                style={{
+                  background: "var(--bg-surface-low)",
+                  borderColor: "var(--border-subtle)",
+                  color: "var(--text-primary)",
+                }}
+              />
+            )}
 
           {cart.length > 0 && (
             <div
@@ -543,12 +601,12 @@ export function NewSaleView({
           >
             <div className="flex justify-between text-xs font-semibold opacity-85">
               <span>الإجمالي قبل الخصم</span>
-              <span>{fmtNum(subtotalSdg)} ج.س</span>
+              <span>{fmtCurrency(subtotalDisplay, displayCurrency)}</span>
             </div>
             {discountSdg > 0 && (
               <div className="mt-1 flex justify-between text-xs font-semibold opacity-85">
                 <span>الخصم</span>
-                <span>- {fmtNum(discountSdg)} ج.س</span>
+                <span>- {fmtCurrency(discountDisplay, displayCurrency)}</span>
               </div>
             )}
             <div className="mt-1.5 flex items-baseline justify-between">
@@ -556,17 +614,22 @@ export function NewSaleView({
                 {isProforma ? "الإجمالي التقديري" : "الصافي النهائي"}
               </span>
               <span className="text-xl font-extrabold">
-                {fmtNum(netTotalSdg)} ج.س
+                {fmtCurrency(netTotalDisplay, displayCurrency)}
               </span>
             </div>
-            {paymentMethod === PaymentMethods.CREDIT && paidSdg > 0 && (
+            {isProforma && isForeignDisplay && (
+              <p className="mt-1 text-xs font-bold opacity-85">
+                المعادل للتحويل اليوم: {fmtNum(netTotalSdg)} ج.س
+              </p>
+            )}
+            {!isProforma && paymentMethod === PaymentMethods.CREDIT && paidSdg > 0 && (
               <p className="mt-1 text-xs font-extrabold">
                 المتبقي آجل: {fmtNum(remainingSdg)} ج.س
               </p>
             )}
           </div>
 
-          {/* Internal-only USD Profit / Loss readout (never printed on invoices/PDF/WhatsApp) */}
+          {/* Internal-only Profit / Loss readout (never printed on invoices/PDF/WhatsApp) */}
           <div
             className="rounded-2xl border px-3.5 py-2.5 text-xs"
             style={{
@@ -580,16 +643,17 @@ export function NewSaleView({
             <div className="flex items-center justify-between gap-2 font-bold">
               <span>حساب داخلي للشركة فقط</span>
               <span className="font-latin text-[11px] opacity-80">
-                سعر الصرف: {fmtNum(safeRate)} ج.س/$
+                1 {CurrencyCodes.symbol(baseCurrency)} = {fmtNum(activeBaseRate)} ج.س
               </span>
             </div>
             <div className="mt-1.5 flex items-center justify-between gap-2 font-latin">
               <span className="text-[11px] font-semibold opacity-90">
-                التكلفة: {fmtUsd(totalCostUsd)} • البيع: {fmtUsd(netTotalUsd)}
+                التكلفة: {fmtCurrency(totalCostRef, baseCurrency)} • البيع:{" "}
+                {fmtCurrency(netTotalRef, baseCurrency)}
               </span>
               <span className="text-sm font-extrabold">
                 {isProfit ? "+" : "-"}
-                {fmtUsd(Math.abs(netProfitUsd))}{" "}
+                {fmtCurrency(Math.abs(netProfitRef), baseCurrency)}{" "}
                 <span className="font-sans text-[11px]">
                   ({isProfit ? "ربح" : "خسارة"})
                 </span>
@@ -620,56 +684,11 @@ export function NewSaleView({
       </div>
 
       {showAddCustomer && (
-        <ModalShell
-          title="إضافة عميل جديد"
+        <CustomerFormModal
+          existingNames={customers}
+          onSave={(name, phone) => onAddCustomer(name, phone)}
           onClose={() => setShowAddCustomer(false)}
-          maxWidth="max-w-sm"
-        >
-          <div className="flex flex-col gap-3">
-            <input
-              type="text"
-              value={newCustomer}
-              onChange={(e) => setNewCustomer(e.target.value)}
-              placeholder="مثال: عيادة النور للأسنان"
-              className="min-h-[50px] w-full rounded-2xl border px-4 text-sm font-semibold outline-none"
-              style={{
-                background: "var(--bg-surface-low)",
-                borderColor: "var(--border-subtle)",
-                color: "var(--text-primary)",
-              }}
-            />
-            <input
-              type="tel"
-              dir="ltr"
-              value={newCustomerPhone}
-              onChange={(e) => setNewCustomerPhone(e.target.value)}
-              placeholder="رقم واتساب (اختياري: 0912345678)"
-              className="font-latin min-h-[48px] w-full rounded-2xl border px-4 text-sm font-semibold outline-none"
-              style={{
-                background: "var(--bg-surface-low)",
-                borderColor: "var(--border-subtle)",
-                color: "var(--text-primary)",
-              }}
-            />
-            <button
-              type="button"
-              disabled={!newCustomer.trim()}
-              onClick={() => {
-                onAddCustomer(newCustomer.trim(), newCustomerPhone.trim());
-                setNewCustomer("");
-                setNewCustomerPhone("");
-                setShowAddCustomer(false);
-              }}
-              className="press-spring min-h-[48px] w-full rounded-full text-sm font-bold cursor-pointer disabled:opacity-50"
-              style={{
-                background: "var(--primary)",
-                color: "var(--on-primary)",
-              }}
-            >
-              إضافة واختيار
-            </button>
-          </div>
-        </ModalShell>
+        />
       )}
     </div>
   );

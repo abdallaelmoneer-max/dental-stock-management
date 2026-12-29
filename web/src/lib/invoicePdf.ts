@@ -1,6 +1,20 @@
 import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
-import { fmtNum, fmtUsd, InvoiceTypes, PaymentMethods, type Invoice } from "../types/models";
+import {
+  CurrencyCodes,
+  DEFAULT_EGP_RATE,
+  fmtCurrency,
+  fmtNum,
+  getInvoiceForeignDiscount,
+  getInvoiceForeignRemaining,
+  getInvoiceForeignSubtotal,
+  getInvoiceForeignTotal,
+  getInvoiceLineDisplayAmount,
+  getInvoiceLiveSdg,
+  InvoiceTypes,
+  PaymentMethods,
+  type Invoice,
+} from "../types/models";
 import { openWhatsApp } from "./shareInvoice";
 
 function escapeHtml(raw: string): string {
@@ -28,6 +42,8 @@ export interface InvoicePdfOptions {
   primaryColorHex?: string;
   accentColorHex?: string;
   liveRate: number;
+  egpRate?: number;
+  customerPhone?: string;
   bankakAccountNumber?: string;
   bankakAccountName?: string;
 }
@@ -44,9 +60,11 @@ function resolveCompanySlug(name: string): string {
 function buildInvoiceDomNode(opts: InvoicePdfOptions): HTMLDivElement {
   const { inv, liveRate } = opts;
   const isProforma = inv.isProforma;
-  const isCredit = inv.paymentStatus === PaymentMethods.CREDIT;
-  const showUsd = isCredit;
-  const currencyLabel = showUsd ? "$" : "ج.س";
+  const isCredit = !isProforma && inv.paymentStatus === PaymentMethods.CREDIT;
+  const currency = inv.invoiceCurrency;
+  const isForeign = currency !== "SDG";
+  const currencyLabel = CurrencyCodes.symbol(currency);
+  const currencyLabelFull = CurrencyCodes.labelAr(currency);
   const safeCompany = opts.companyName.trim() || "فاتورة";
   const primaryHex = /^#[0-9a-fA-F]{6}$/.test(opts.primaryColorHex || "")
     ? opts.primaryColorHex!
@@ -55,6 +73,13 @@ function buildInvoiceDomNode(opts: InvoicePdfOptions): HTMLDivElement {
   const activeHex = primaryHex;
   const softActive = mixWithWhite(activeHex, 0.87);
   const rate = liveRate > 0 ? liveRate : inv.exchangeRateSnapshot;
+  const safeEgpRate = opts.egpRate && opts.egpRate > 0 ? opts.egpRate : DEFAULT_EGP_RATE;
+  const subForeign = getInvoiceForeignSubtotal(inv, rate, safeEgpRate);
+  const discForeign = getInvoiceForeignDiscount(inv, rate, safeEgpRate);
+  const netForeign = getInvoiceForeignTotal(inv, rate, safeEgpRate);
+  const netSdg = getInvoiceLiveSdg(inv, rate, safeEgpRate);
+  const subSdg = inv.subtotalSdg > 0 ? inv.subtotalSdg : inv.subtotalUsd * rate;
+  const discSdg = inv.discountSdg > 0 ? inv.discountSdg : inv.discountUsd * rate;
 
   const initials = safeCompany
     .split(/\s+/)
@@ -75,48 +100,49 @@ function buildInvoiceDomNode(opts: InvoicePdfOptions): HTMLDivElement {
     ? `<img src="${validLogo}" alt="${escapeHtml(safeCompany)}" style="height:68px;max-width:112px;object-fit:contain;border-radius:10px;border:1.5px solid ${activeHex};padding:4px;background:#fff;margin-left:14px;" />`
     : `<div style="background:${activeHex};color:#fff;font-weight:900;font-size:22px;padding:14px 18px;border-radius:12px;margin-left:14px;border:2px solid ${activeHex};">${escapeHtml(initials)}</div>`;
 
-  const noticeHtml =
-    isProforma && isCredit
-      ? `<div style="background:${softActive};border:1.2px solid ${activeHex};color:#0B1C2C;padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:12px;">
-          <b>ملاحظة:</b> هذه فاتورة مبدئية (عرض سعر) بنظام الآجل ومُسعّرة بالدولار وتُسوّى بسعر الصرف يوم السداد، ولم يُخصم من المخزون بعد.
+  const noticeHtml = isProforma
+    ? `<div style="background:${softActive};border:1.2px solid ${activeHex};color:#0B1C2C;padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:12px;">
+        <b>ملاحظة:</b> هذه فاتورة مبدئية (عرض سعر) للعلم والتسعير فقط ولم يُخصم من المخزون بعد. يرجى التحويل لتأكيد الطلب وإصدار الفاتورة النهائية.
+      </div>`
+    : isCredit
+      ? `<div style="background:#FFF4E0;border:1.2px solid #C87B12;color:#0B1C2C;padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:12px;">
+          <b>تنبيه الآجل:</b> قيمة هذه الفاتورة مسجلة كدين آجل بعملة ${escapeHtml(currencyLabelFull)}، وتُسوّى بسعر الصرف يوم السداد.
         </div>`
-      : isProforma
-        ? `<div style="background:${softActive};border:1.2px solid ${activeHex};color:#0B1C2C;padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:12px;">
-            <b>ملاحظة:</b> هذه فاتورة مبدئية (عرض سعر) للعلم والتسعير فقط ولم يُخصم من المخزون بعد. يرجى التحويل لتأكيد الطلب وإصدار الفاتورة النهائية.
-          </div>`
-        : isCredit
-          ? `<div style="background:#FFF4E0;border:1.2px solid #C87B12;color:#0B1C2C;padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:12px;">
-              <b>تنبيه الآجل:</b> قيمة هذه الفاتورة مسجلة كذمة آجلة بالدولار، وتُسوّى بسعر الصرف يوم السداد.
-            </div>`
-          : "";
+      : "";
 
   const rowsHtml = inv.lines
-    .map(
-      (l, idx) => `
+    .map((l, idx) => {
+      const lineTotal = getInvoiceLineDisplayAmount(inv, l, rate, safeEgpRate);
+      const unitVal = l.qty > 0 ? lineTotal / l.qty : 0;
+      const dir = currency === "USD" ? "ltr" : "rtl";
+      return `
       <tr style="background:${idx % 2 === 1 ? "#F8FAFC" : "#FFFFFF"};">
         <td style="border:1px solid #CAD8E4;padding:9px 8px;text-align:right;">${idx + 1}</td>
         <td style="border:1px solid #CAD8E4;padding:9px 8px;text-align:right;direction:ltr;">${escapeHtml(l.code)}</td>
         <td style="border:1px solid #CAD8E4;padding:9px 8px;text-align:right;font-weight:700;">${escapeHtml(l.name)}</td>
         <td style="border:1px solid #CAD8E4;padding:9px 8px;text-align:center;font-weight:700;">${l.qty}</td>
-        <td style="border:1px solid #CAD8E4;padding:9px 8px;text-align:left;direction:${showUsd ? "ltr" : "rtl"};">${showUsd ? fmtUsd(l.unitSellUsd) : `${fmtNum(l.unitSellUsd * rate)} ج.س`}</td>
-        <td style="border:1px solid #CAD8E4;padding:9px 8px;text-align:left;font-weight:700;direction:${showUsd ? "ltr" : "rtl"};">${showUsd ? fmtUsd(l.lineTotalUsd) : `${fmtNum(l.lineTotalUsd * rate)} ج.س`}</td>
-      </tr>`
-    )
+        <td style="border:1px solid #CAD8E4;padding:9px 8px;text-align:left;direction:${dir};">${fmtCurrency(unitVal, currency)}</td>
+        <td style="border:1px solid #CAD8E4;padding:9px 8px;text-align:left;font-weight:700;direction:${dir};">${fmtCurrency(lineTotal, currency)}</td>
+      </tr>`;
+    })
     .join("");
 
+  const remForeign = getInvoiceForeignRemaining(inv, rate, safeEgpRate);
+  const paidForeign = Math.max(0, netForeign - remForeign);
+  const numDir = currency === "USD" ? "ltr" : "rtl";
   const creditRows =
-    isCredit && inv.remainingUsd > 0.01
+    isCredit && remForeign > 0.01
       ? `<tr>
-          <td style="border:1px solid #CAD8E4;padding:8px 10px;">المدفوع مقدماً ($)</td>
-          <td style="border:1px solid #CAD8E4;padding:8px 10px;text-align:left;direction:ltr;">${fmtUsd(inv.paidAmountUsd)}</td>
+          <td style="border:1px solid #CAD8E4;padding:8px 10px;">المدفوع مقدماً (${currencyLabel})</td>
+          <td style="border:1px solid #CAD8E4;padding:8px 10px;text-align:left;direction:${numDir};">${fmtCurrency(paidForeign, currency)}</td>
         </tr>
         <tr>
-          <td style="border:1px solid #CAD8E4;padding:8px 10px;font-weight:800;">المتبقي آجل ($)</td>
-          <td style="border:1px solid #CAD8E4;padding:8px 10px;text-align:left;font-weight:800;direction:ltr;">${fmtUsd(inv.remainingUsd)}</td>
+          <td style="border:1px solid #CAD8E4;padding:8px 10px;font-weight:800;">المتبقي آجل (${currencyLabel})</td>
+          <td style="border:1px solid #CAD8E4;padding:8px 10px;text-align:left;font-weight:800;direction:${numDir};">${fmtCurrency(remForeign, currency)}</td>
         </tr>`
       : "";
 
-  const bankakRefHtml = inv.bankakRef
+  const bankakRefHtml = !isProforma && inv.bankakRef
     ? `<p style="margin:6px 0 0 0;"><b>رقم عملية بنكك:</b> ${escapeHtml(inv.bankakRef)}</p>`
     : "";
 
@@ -124,14 +150,13 @@ function buildInvoiceDomNode(opts: InvoicePdfOptions): HTMLDivElement {
   // Once converted to FINAL, it is completely omitted from print & PDF.
   const bNo = (opts.bankakAccountNumber || "").trim();
   const bName = (opts.bankakAccountName || "").trim();
-  const sdgTransferEq = inv.netTotalUsd * rate;
   const proformaBankakBoxHtml =
     isProforma && (bNo || bName)
       ? `<div style="margin-top:20px;background:${softActive};border:2px solid ${activeHex};border-radius:12px;padding:14px 16px;">
           <div style="font-size:13px;font-weight:800;color:${activeHex};margin-bottom:6px;">بيانات السداد عبر بنكك (للتحويل الفوري بالجنيه السوداني)</div>
           ${bNo ? `<div style="font-size:19px;font-weight:900;color:${activeHex};letter-spacing:1px;direction:ltr;display:inline-block;background:#fff;border:1.4px solid ${activeHex};padding:5px 14px;border-radius:8px;">${escapeHtml(bNo)}</div>` : ""}
           ${bName ? `<p style="margin:7px 0 0 0;font-size:13px;color:#0B1C2C;"><b>باسم:</b> ${escapeHtml(bName)}</p>` : ""}
-          ${showUsd ? `<p style="margin:7px 0 0 0;font-size:12px;color:#0B1C2C;"><b>المبلغ المعادل للتحويل اليوم:</b> ${fmtNum(sdgTransferEq)} ج.س</p>` : ""}
+          ${isForeign ? `<p style="margin:7px 0 0 0;font-size:12px;color:#0B1C2C;"><b>المبلغ المعادل للتحويل اليوم:</b> ${fmtNum(netSdg)} ج.س</p>` : ""}
           <p style="margin:6px 0 0 0;font-size:11px;color:#526577;">يرجى إرسال إشعار التحويل لتأكيد الطلب وإصدار الفاتورة النهائية.</p>
         </div>`
       : "";
@@ -173,7 +198,7 @@ function buildInvoiceDomNode(opts: InvoicePdfOptions): HTMLDivElement {
       </div>
       <div>
         <p style="margin:0;"><b>التاريخ:</b> ${escapeHtml(inv.date)}</p>
-        <p style="margin:4px 0 0 0;"><b>طريقة الدفع:</b> ${escapeHtml(inv.paymentStatus)}</p>
+        <p style="margin:4px 0 0 0;"><b>${isProforma ? "عملة العرض" : "طريقة الدفع"}:</b> ${escapeHtml(isProforma ? currencyLabelFull : inv.paymentStatus)}</p>
       </div>
     </div>
     <table style="width:100%;border-collapse:collapse;font-size:13px;">
@@ -192,15 +217,15 @@ function buildInvoiceDomNode(opts: InvoicePdfOptions): HTMLDivElement {
     <table style="margin-top:18px;width:380px;margin-right:auto;border-collapse:collapse;font-size:13px;">
       <tr>
         <td style="border:1px solid #CAD8E4;padding:8px 10px;">الإجمالي قبل الخصم (${currencyLabel})</td>
-        <td style="border:1px solid #CAD8E4;padding:8px 10px;text-align:left;direction:${showUsd ? "ltr" : "rtl"};">${showUsd ? fmtUsd(inv.subtotalUsd) : `${fmtNum(inv.subtotalUsd * rate)} ج.س`}</td>
+        <td style="border:1px solid #CAD8E4;padding:8px 10px;text-align:left;direction:${numDir};">${isForeign ? fmtCurrency(subForeign, currency) : `${fmtNum(subSdg)} ج.س`}</td>
       </tr>
       <tr>
         <td style="border:1px solid #CAD8E4;padding:8px 10px;">الخصم (${currencyLabel})</td>
-        <td style="border:1px solid #CAD8E4;padding:8px 10px;text-align:left;direction:${showUsd ? "ltr" : "rtl"};">${showUsd ? fmtUsd(inv.discountUsd) : `${fmtNum(inv.discountUsd * rate)} ج.س`}</td>
+        <td style="border:1px solid #CAD8E4;padding:8px 10px;text-align:left;direction:${numDir};">${isForeign ? fmtCurrency(discForeign, currency) : `${fmtNum(discSdg)} ج.س`}</td>
       </tr>
       <tr style="background:${softActive};font-weight:900;font-size:15px;">
         <td style="border:1.5px solid ${activeHex};color:${activeHex};padding:10px;">${isProforma ? `الإجمالي التقديري الصافي (${currencyLabel})` : `الصافي النهائي (${currencyLabel})`}</td>
-        <td style="border:1.5px solid ${activeHex};padding:10px;text-align:left;direction:${showUsd ? "ltr" : "rtl"};">${showUsd ? fmtUsd(inv.netTotalUsd) : `${fmtNum(inv.netTotalUsd * rate)} ج.س`}</td>
+        <td style="border:1.5px solid ${activeHex};padding:10px;text-align:left;direction:${numDir};">${isForeign ? fmtCurrency(netForeign, currency) : `${fmtNum(netSdg)} ج.س`}</td>
       </tr>
       ${creditRows}
     </table>
@@ -329,6 +354,6 @@ export async function shareInvoicePdfToWhatsApp(
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  openWhatsApp(opts.inv.customerPhone, caption);
+  openWhatsApp(opts.customerPhone || opts.inv.customerPhone, caption);
   return "downloaded";
 }

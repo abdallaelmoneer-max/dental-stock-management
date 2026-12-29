@@ -659,9 +659,12 @@ fun A2DentalCloudRootApp(
                                 when (targetTab) {
                                     AppTab.DASHBOARD -> DashboardScreen(
                                         exchangeRate = state.exchangeRate,
+                                        egpExchangeRate = state.egpExchangeRate,
+                                        baseCurrency = state.baseCurrency,
                                         products = state.products,
                                         invoices = state.invoices,
                                         customers = state.customers,
+                                        customerRecords = state.customerRecords,
                                         cartItemCount = state.cartItemCount,
                                         cartIsProforma = state.isProformaDraft,
                                         isCeo = state.isCeo,
@@ -677,7 +680,10 @@ fun A2DentalCloudRootApp(
                                         onOpenBranding = { showBrandingSheet = true },
                                         onViewArchivedInvoices = { viewModel.openInvoicesWithFilter(InvoiceFilters.ARCHIVE) },
                                         onUpdateRate = viewModel::updateExchangeRate,
-                                        onAddCustomer = { viewModel.addCustomer(it, selectAfterAdd = false) },
+                                        onUpdateEgpRate = viewModel::updateEgpExchangeRate,
+                                        onUpdateBaseCurrency = viewModel::updateBaseCurrency,
+                                        onAddCustomer = { name, phone -> viewModel.addCustomer(name, phone, selectAfterAdd = false) },
+                                        onUpdateCustomerPhone = { name, phone -> viewModel.updateCustomerPhone(name, phone) },
                                         onStartNewSale = { viewModel.openNewSale(InvoiceTypes.FINAL) },
                                         onStartProformaInvoice = { viewModel.openNewSale(InvoiceTypes.PROFORMA) },
                                         onResumeCart = { viewModel.openNewSale(state.selectedInvoiceType) },
@@ -691,6 +697,9 @@ fun A2DentalCloudRootApp(
                                         products = state.products,
                                         customers = state.customers,
                                         exchangeRate = state.exchangeRate,
+                                        egpExchangeRate = state.egpExchangeRate,
+                                        baseCurrency = state.baseCurrency,
+                                        proformaCurrency = state.effectiveProformaCurrency,
                                         invoiceType = state.selectedInvoiceType,
                                         selectedCustomer = state.selectedCustomer,
                                         paymentMethod = state.paymentMethod,
@@ -699,6 +708,7 @@ fun A2DentalCloudRootApp(
                                         bankakRefText = state.bankakRefText,
                                         cart = state.cart,
                                         onInvoiceTypeChange = viewModel::setInvoiceType,
+                                        onProformaCurrencyChange = viewModel::setProformaCurrency,
                                         onSelectCustomer = viewModel::setSelectedCustomer,
                                         onAddCustomer = { name, phone -> viewModel.addCustomer(name, phone, selectAfterAdd = true) },
                                         onSelectPaymentMethod = viewModel::setPaymentMethod,
@@ -716,10 +726,14 @@ fun A2DentalCloudRootApp(
                                     AppTab.INVENTORY -> InventoryScreen(
                                         products = state.products,
                                         exchangeRate = state.exchangeRate,
+                                        egpExchangeRate = state.egpExchangeRate,
+                                        baseCurrency = state.baseCurrency,
                                         statusFilter = state.inventoryStatusFilter,
                                         isCeo = state.isCeo,
                                         onStatusFilterChange = viewModel::setInventoryStatusFilter,
-                                        onSaveProduct = viewModel::saveProduct,
+                                        onSaveProduct = { code, name, cat, qty, reorder, costUsd, sellUsd, costCurr, costAmt, sellSdgOvr ->
+                                            viewModel.saveProduct(code, name, cat, qty, reorder, costUsd, sellUsd, costCurr, costAmt, sellSdgOvr)
+                                        },
                                         onQuickRestock = viewModel::quickRestock,
                                         onDeleteProduct = viewModel::deleteProduct
                                     )
@@ -735,6 +749,8 @@ fun A2DentalCloudRootApp(
                                         bankakAccountNumber = state.bankakAccountNumber,
                                         bankakAccountName = state.bankakAccountName,
                                         liveRate = state.exchangeRate,
+                                        egpRate = state.egpExchangeRate,
+                                        baseCurrency = state.baseCurrency,
                                         customerPhoneLookup = state::customerPhoneFor,
                                         isCeo = state.isCeo,
                                         archivedInvoices = state.archivedInvoices,
@@ -744,6 +760,7 @@ fun A2DentalCloudRootApp(
                                         onFilterChange = viewModel::setInvoiceListFilter,
                                         onSelectInvoice = viewModel::selectInvoice,
                                         onUpdatePaymentStatus = viewModel::updateInvoicePaymentStatus,
+                                        onUpdateInvoiceCurrency = viewModel::updateInvoiceCurrency,
                                         onConvertProformaToFinal = viewModel::convertProformaToFinal,
                                         onEditProformaInCart = { inv -> viewModel.loadInvoiceIntoCart(inv, InvoiceTypes.PROFORMA) },
                                         onDeleteProforma = { invNo ->

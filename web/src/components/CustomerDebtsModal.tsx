@@ -19,6 +19,7 @@ import {
   type CustomerPayment,
 } from "../types/models";
 import { ModalShell } from "./BrandUI";
+import { CustomerFormModal } from "./CustomerFormModal";
 
 export function CustomerDebtsModal({
   companyName,
@@ -59,7 +60,6 @@ export function CustomerDebtsModal({
   const [method, setMethod] = useState<string>(PaymentMethods.BANKAK);
   const [bankakRef, setBankakRef] = useState("");
   const [note, setNote] = useState("");
-  const [phoneDraft, setPhoneDraft] = useState("");
   const [editingPhone, setEditingPhone] = useState(false);
 
   const totalDebtUsd = useMemo(
@@ -111,7 +111,7 @@ export function CustomerDebtsModal({
 
   return (
     <ModalShell
-      title="دفتر الذمم والآجل"
+      title="دفتر الديون والآجل"
       subtitle="يُعرض الرصيد وتذكير واتساب للعميل بالجنيه السوداني، ويُحفظ المعادل بالدولار داخلياً لحماية رأس المال"
       onClose={onClose}
       maxWidth="max-w-3xl"
@@ -186,7 +186,6 @@ export function CustomerDebtsModal({
                     type="button"
                     onClick={() => {
                       setSelectedName(d.customerName);
-                      setPhoneDraft(d.phone);
                       setEditingPhone(false);
                     }}
                     className="flex flex-col gap-1 rounded-2xl border p-3.5 text-right cursor-pointer"
@@ -283,54 +282,19 @@ export function CustomerDebtsModal({
 
                   {/* Phone row */}
                   <div className="mt-3 flex items-center gap-2">
-                    {editingPhone ? (
-                      <>
-                        <input
-                          type="tel"
-                          dir="ltr"
-                          value={phoneDraft}
-                          onChange={(e) => setPhoneDraft(e.target.value)}
-                          placeholder="0912345678"
-                          className="font-latin min-h-[38px] flex-1 rounded-xl border px-3 text-xs font-bold outline-none"
-                          style={{
-                            background: "var(--bg-surface-low)",
-                            borderColor: "var(--border-subtle)",
-                            color: "var(--text-primary)",
-                          }}
-                        />
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await onUpdatePhone(active.customerName, phoneDraft);
-                            setEditingPhone(false);
-                          }}
-                          className="min-h-[38px] rounded-xl px-3 text-xs font-bold cursor-pointer"
-                          style={{
-                            background: "var(--primary)",
-                            color: "var(--on-primary)",
-                          }}
-                        >
-                          حفظ
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPhoneDraft(active.phone);
-                          setEditingPhone(true);
-                        }}
-                        className="flex items-center gap-1.5 text-xs font-bold cursor-pointer"
-                        style={{ color: "var(--primary)" }}
-                      >
-                        <Phone className="h-3.5 w-3.5" />
-                        <span>
-                          {active.phone
-                            ? `واتساب: ${active.phone} (تعديل)`
-                            : "+ إضافة رقم واتساب العميل"}
-                        </span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => setEditingPhone(true)}
+                      className="flex items-center gap-1.5 text-xs font-bold cursor-pointer"
+                      style={{ color: "var(--primary)" }}
+                    >
+                      <Phone className="h-3.5 w-3.5" />
+                      <span>
+                        {active.phone
+                          ? `واتساب: ${active.phone} (تعديل)`
+                          : "+ إضافة رقم واتساب العميل"}
+                      </span>
+                    </button>
                   </div>
                 </div>
 
@@ -518,6 +482,17 @@ export function CustomerDebtsModal({
           </div>
         )}
       </div>
+      {editingPhone && active && (
+        <CustomerFormModal
+          isEditing
+          initialName={active.customerName}
+          initialPhone={active.phone}
+          onSave={async (_name, phone) => {
+            await onUpdatePhone(active.customerName, phone);
+          }}
+          onClose={() => setEditingPhone(false)}
+        />
+      )}
     </ModalShell>
   );
 }

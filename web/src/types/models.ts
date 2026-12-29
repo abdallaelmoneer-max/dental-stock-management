@@ -2,7 +2,51 @@ import type { Timestamp } from "firebase/firestore";
 
 export const FOUNDER_EMAIL = "abdallamoneer31@gmail.com";
 export const DEFAULT_USD_RATE = 2600;
+export const DEFAULT_EGP_RATE = 52;
 export const TRIAL_DURATION_DAYS = 14;
+
+export type ForeignCurrency = "USD" | "EGP";
+export type AnyCurrency = "SDG" | "USD" | "EGP";
+
+export const CurrencyCodes = {
+  SDG: "SDG" as const,
+  USD: "USD" as const,
+  EGP: "EGP" as const,
+  foreignChoices: ["USD", "EGP"] as const,
+  normalizeForeign(raw?: string | null): ForeignCurrency {
+    return String(raw || "").toUpperCase() === "EGP" ? "EGP" : "USD";
+  },
+  normalizeAny(raw?: string | null): AnyCurrency {
+    const up = String(raw || "").toUpperCase();
+    if (up === "EGP") return "EGP";
+    if (up === "USD") return "USD";
+    return "SDG";
+  },
+  symbol(code: string): string {
+    const n = CurrencyCodes.normalizeAny(code);
+    if (n === "USD") return "$";
+    if (n === "EGP") return "ج.م";
+    return "ج.س";
+  },
+  labelAr(code: string): string {
+    const n = CurrencyCodes.normalizeAny(code);
+    if (n === "USD") return "دولار ($)";
+    if (n === "EGP") return "جنيه مصري (ج.م)";
+    return "جنيه سوداني (ج.س)";
+  },
+  shortLabelAr(code: string): string {
+    const n = CurrencyCodes.normalizeAny(code);
+    if (n === "USD") return "دولار";
+    if (n === "EGP") return "ج.م";
+    return "ج.س";
+  },
+  rateFor(code: string, usdRate: number, egpRate: number): number {
+    const n = CurrencyCodes.normalizeAny(code);
+    if (n === "USD") return usdRate > 0 ? usdRate : DEFAULT_USD_RATE;
+    if (n === "EGP") return egpRate > 0 ? egpRate : DEFAULT_EGP_RATE;
+    return 1;
+  },
+};
 
 export const CompanyRole = {
   ADMIN: "ADMIN",
@@ -96,6 +140,8 @@ export interface CompanyDoc {
   name: string;
   inviteCode: string;
   exchangeRate: number;
+  egpExchangeRate: number;
+  baseCurrency: ForeignCurrency;
   currency: string;
   ownerUid: string;
   logoDataUrl?: string;
@@ -127,6 +173,12 @@ export interface CloudProductDoc {
   ceoUid: string;
 }
 
+export interface ProductCostDetail {
+  costUsd: number;
+  costCurrency: ForeignCurrency;
+  costAmount: number;
+}
+
 export interface Product {
   code: string;
   name: string;
@@ -135,6 +187,8 @@ export interface Product {
   soldQty: number;
   reorderLevel: number;
   costUsd: number;
+  costCurrency: ForeignCurrency;
+  costAmount: number;
   sellUsd: number;
   sellSdg: number;
 }
@@ -149,19 +203,36 @@ export function getEffectiveSellUsd(p: Product, liveRate: number): number {
 }
 
 export function getSellSdg(p: Product, liveRate: number): number {
+  if (p.sellSdg > 0) return p.sellSdg;
   return getEffectiveSellUsd(p, liveRate) * Math.max(0, liveRate);
 }
 
-export function getCostSdg(p: Product, liveRate: number): number {
-  return p.costUsd * Math.max(0, liveRate);
+export function getCostSdg(p: Product, usdRate: number, egpRate = DEFAULT_EGP_RATE): number {
+  const safeUsd = usdRate > 0 ? usdRate : DEFAULT_USD_RATE;
+  const safeEgp = egpRate > 0 ? egpRate : DEFAULT_EGP_RATE;
+  const amount = p.costAmount > 0 ? p.costAmount : p.costUsd;
+  return p.costCurrency === "EGP" ? amount * safeEgp : amount * safeUsd;
+}
+
+export function getCostInRef(
+  p: Product,
+  refCurrency: ForeignCurrency,
+  usdRate: number,
+  egpRate: number
+): number {
+  if (p.costCurrency === refCurrency) {
+    return p.costAmount > 0 ? p.costAmount : p.costUsd;
+  }
+  const rate = CurrencyCodes.rateFor(refCurrency, usdRate, egpRate);
+  return rate > 0 ? getCostSdg(p, usdRate, egpRate) / rate : 0;
 }
 
 export function getUnitProfitUsd(p: Product, liveRate: number): number {
   return getEffectiveSellUsd(p, liveRate) - p.costUsd;
 }
 
-export function getUnitProfitSdg(p: Product, liveRate: number): number {
-  return getUnitProfitUsd(p, liveRate) * Math.max(0, liveRate);
+export function getUnitProfitSdg(p: Product, usdRate: number, egpRate = DEFAULT_EGP_RATE): number {
+  return getSellSdg(p, usdRate) - getCostSdg(p, usdRate, egpRate);
 }
 
 export function getStockStatus(p: Product): (typeof StockStatus)["IN" | "LOW" | "OUT"] {
@@ -257,6 +328,13 @@ export interface CloudInvoiceDoc {
   paidAmountUsd: number;
   paidAmountSdg: number;
   bankakRef: string;
+  invoiceCurrency?: AnyCurrency;
+  referenceCurrency?: ForeignCurrency;
+  referenceRateSnapshot?: number;
+  subtotalRef?: number;
+  discountRef?: number;
+  netTotalRef?: number;
+  paidAmountRef?: number;
   companyId: string;
   ceoUid: string;
   createdByUid: string;
@@ -275,12 +353,21 @@ export interface Invoice {
   customerPhone: string;
   paymentStatus: string;
   discountUsd: number;
+  discountSdg: number;
   exchangeRateSnapshot: number;
   invoiceType: string;
+  invoiceCurrency: AnyCurrency;
+  referenceCurrency: ForeignCurrency;
+  referenceRateSnapshot: number;
+  subtotalRef: number;
+  discountRef: number;
+  netTotalRef: number;
+  paidAmountRef: number;
   lines: InvoiceLine[];
   subtotalUsd: number;
   netTotalUsd: number;
   totalCostUsd: number;
+  totalCostSdg: number;
   netProfitUsd: number;
   paidAmountUsd: number;
   paidAmountSdg: number;
@@ -296,6 +383,71 @@ export interface Invoice {
   isDeleted: boolean;
   deletedAtLabel: string;
   deletedByName: string;
+}
+
+export function getInvoiceForeignTotal(inv: Invoice, _usdRate: number, egpRate: number): number {
+  if (inv.invoiceCurrency === "EGP") {
+    if (inv.netTotalRef > 0 && inv.referenceCurrency === "EGP") return inv.netTotalRef;
+    const r = inv.referenceRateSnapshot > 0 ? inv.referenceRateSnapshot : egpRate > 0 ? egpRate : DEFAULT_EGP_RATE;
+    return r > 0 ? inv.netTotalSdg / r : 0;
+  }
+  return inv.netTotalUsd;
+}
+
+export function getInvoiceForeignSubtotal(inv: Invoice, _usdRate: number, egpRate: number): number {
+  if (inv.invoiceCurrency === "EGP") {
+    if (inv.subtotalRef > 0 && inv.referenceCurrency === "EGP") return inv.subtotalRef;
+    const r = inv.referenceRateSnapshot > 0 ? inv.referenceRateSnapshot : egpRate > 0 ? egpRate : DEFAULT_EGP_RATE;
+    return r > 0 ? inv.subtotalSdg / r : 0;
+  }
+  return inv.subtotalUsd;
+}
+
+export function getInvoiceForeignDiscount(inv: Invoice, _usdRate: number, egpRate: number): number {
+  if (inv.invoiceCurrency === "EGP") {
+    if ((inv.discountRef > 0 || inv.subtotalRef > 0) && inv.referenceCurrency === "EGP") return inv.discountRef;
+    const r = inv.referenceRateSnapshot > 0 ? inv.referenceRateSnapshot : egpRate > 0 ? egpRate : DEFAULT_EGP_RATE;
+    return r > 0 ? inv.discountSdg / r : 0;
+  }
+  return inv.discountUsd;
+}
+
+export function getInvoiceLiveSdg(inv: Invoice, usdRate: number, egpRate: number): number {
+  if (inv.invoiceCurrency === "EGP") {
+    return getInvoiceForeignTotal(inv, usdRate, egpRate) * (egpRate > 0 ? egpRate : inv.referenceRateSnapshot || DEFAULT_EGP_RATE);
+  }
+  if (inv.invoiceCurrency === "USD") {
+    return inv.netTotalUsd * (usdRate > 0 ? usdRate : inv.exchangeRateSnapshot || DEFAULT_USD_RATE);
+  }
+  return inv.netTotalSdg > 0 ? inv.netTotalSdg : inv.netTotalUsd * (usdRate > 0 ? usdRate : DEFAULT_USD_RATE);
+}
+
+export function getInvoiceForeignRemaining(inv: Invoice, usdRate: number, egpRate: number): number {
+  if (inv.paymentStatus !== PaymentMethods.CREDIT) return 0;
+  if (inv.invoiceCurrency === "EGP") {
+    const net = getInvoiceForeignTotal(inv, usdRate, egpRate);
+    const paid = inv.paidAmountRef > 0 && inv.referenceCurrency === "EGP" ? inv.paidAmountRef : 0;
+    return Math.max(0, net - paid);
+  }
+  return inv.remainingUsd;
+}
+
+export function getInvoiceLineDisplayAmount(
+  inv: Invoice,
+  line: InvoiceLine,
+  usdRate: number,
+  egpRate: number
+): number {
+  if (inv.invoiceCurrency === "EGP") {
+    const r = inv.referenceCurrency === "EGP" && inv.referenceRateSnapshot > 0
+      ? inv.referenceRateSnapshot
+      : egpRate > 0 ? egpRate : DEFAULT_EGP_RATE;
+    return r > 0 ? line.lineTotalSdg / r : 0;
+  }
+  if (inv.invoiceCurrency === "USD") {
+    return line.lineTotalUsd;
+  }
+  return line.lineTotalSdg > 0 ? line.lineTotalSdg : line.lineTotalUsd * (usdRate > 0 ? usdRate : DEFAULT_USD_RATE);
 }
 
 export interface LicenseRecord {
@@ -336,6 +488,13 @@ export function fmtUsd(value: number): string {
     minimumFractionDigits: Math.abs(safe % 1) < 0.005 ? 0 : 2,
     maximumFractionDigits: 2,
   }).format(safe)}`;
+}
+
+export function fmtCurrency(value: number, code: string): string {
+  const n = CurrencyCodes.normalizeAny(code);
+  if (n === "USD") return fmtUsd(value);
+  if (n === "EGP") return `${fmtNum(value)} ج.م`;
+  return `${fmtNum(value)} ج.س`;
 }
 
 export function todayString(): string {

@@ -70,9 +70,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import com.example.data.CompanyMember
+import com.example.data.CurrencyCodes
+import com.example.data.DEFAULT_EGP_RATE
 import com.example.data.Invoice
 import com.example.data.InvoiceFilters
 import com.example.data.PaymentMethods
+import com.example.data.fmtCurrency
 import com.example.data.fmtNum
 import com.example.ui.components.CompanyLogoBadge
 import com.example.ui.components.EmptyStateCard
@@ -99,6 +102,8 @@ fun InvoicesScreen(
     bankakAccountNumber: String = "",
     bankakAccountName: String = "",
     liveRate: Double = 2600.0,
+    egpRate: Double = DEFAULT_EGP_RATE,
+    baseCurrency: String = CurrencyCodes.USD,
     customerPhoneLookup: (String) -> String = { "" },
     isCeo: Boolean = true,
     archivedInvoices: List<Invoice> = emptyList(),
@@ -108,6 +113,7 @@ fun InvoicesScreen(
     onFilterChange: (String) -> Unit,
     onSelectInvoice: (String) -> Unit,
     onUpdatePaymentStatus: (String, String) -> Unit,
+    onUpdateInvoiceCurrency: (String, String) -> Unit = { _, _ -> },
     onConvertProformaToFinal: (String, String, String) -> Unit,
     onEditProformaInCart: (Invoice) -> Unit,
     onDeleteProforma: (String) -> Unit,
@@ -270,11 +276,13 @@ fun InvoicesScreen(
                         onDismissRequest = { expanded = false }
                     ) {
                         filteredInvoices.forEach { inv ->
-                            val invShowUsd = inv.paymentStatus == PaymentMethods.CREDIT
-                            val invTotalLabel = if (invShowUsd) {
-                                com.example.data.fmtUsd(inv.effectiveNetTotalUsd)
+                            val invCurr = inv.effectiveInvoiceCurrency
+                            val effUsd = if (liveRate > 0.0) liveRate else inv.exchangeRateSnapshot
+                            val effEgp = if (egpRate > 0.0) egpRate else DEFAULT_EGP_RATE
+                            val invTotalLabel = if (invCurr != CurrencyCodes.SDG) {
+                                fmtCurrency(inv.effectiveNetTotalForeign(effUsd, effEgp), invCurr)
                             } else {
-                                "${fmtNum(inv.liveTotalSdg(if (liveRate > 0.0) liveRate else inv.exchangeRateSnapshot))} ج.س"
+                                "${fmtNum(inv.liveTotalSdg(effUsd, effEgp))} ج.س"
                             }
                             DropdownMenuItem(
                                 text = {
@@ -313,9 +321,15 @@ fun InvoicesScreen(
                 selectedInvoice?.let { inv ->
                     val isProforma = inv.isProforma
                     val isCredit = inv.paymentStatus == PaymentMethods.CREDIT
-                    val showUsd = isCredit
+                    val invCurr = inv.effectiveInvoiceCurrency
+                    val isForeign = invCurr != CurrencyCodes.SDG
+                    val effUsdRate = if (liveRate > 0.0) liveRate else inv.exchangeRateSnapshot
+                    val effEgpRate = if (egpRate > 0.0) egpRate else DEFAULT_EGP_RATE
+                    val normBase = CurrencyCodes.normalizeForeign(baseCurrency)
+                    val currLabel = CurrencyCodes.symbol(invCurr)
+                    val proformaForeignOption = if (invCurr != CurrencyCodes.SDG) invCurr else normBase
 
-                    // Expressive Branded Receipt Card (Unified brand color; USD strictly on Credit, SDG on Cash/Bankak including Proforma)
+                    // Expressive Branded Receipt Card (Unified brand color; foreign currency strictly on Credit or chosen Proforma)
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(28.dp),
@@ -419,8 +433,8 @@ fun InvoicesScreen(
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Text(
-                                            text = if (isCredit) {
-                                                "فاتورة مبدئية (عرض سعر) بنظام الآجل مُسعّرة بالدولار — لا تخصم من المخزون، وتُسوّى بسعر الصرف يوم السداد."
+                                            text = if (isForeign) {
+                                                "فاتورة مبدئية (عرض سعر) مُسعّرة بـ ${CurrencyCodes.labelAr(invCurr)} — لا تخصم من المخزون، وتُسوّى بسعر الصرف يوم السداد."
                                             } else {
                                                 "فاتورة مبدئية (عرض سعر) — لا تخصم من المخزون، ويرجى التحويل لتأكيد الطلب وإصدار الفاتورة النهائية."
                                             },
@@ -465,7 +479,7 @@ fun InvoicesScreen(
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
-                                    if (inv.bankakRef.isNotBlank()) {
+                                    if (!isProforma && inv.bankakRef.isNotBlank()) {
                                         Text(
                                             text = "رقم عملية بنكك: ${inv.bankakRef}",
                                             style = MaterialTheme.typography.labelSmall,
@@ -484,31 +498,59 @@ fun InvoicesScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Text(
-                                            text = if (isProforma) "الدفع المقترح:" else "حالة الدفع:",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        PaymentMethods.all.forEach { method ->
+                                        if (isProforma) {
+                                            Text(
+                                                text = "عملة العرض:",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                             LiveFilterChip(
-                                                selected = inv.paymentStatus == method,
+                                                selected = invCurr == CurrencyCodes.SDG,
                                                 onClick = {
-                                                    if (inv.paymentStatus != method) {
-                                                        onUpdatePaymentStatus(inv.invoiceNo, method)
+                                                    if (invCurr != CurrencyCodes.SDG) {
+                                                        onUpdateInvoiceCurrency(inv.invoiceNo, CurrencyCodes.SDG)
                                                     }
                                                 },
-                                                label = {
-                                                    Text(
-                                                        text = method,
-                                                        fontSize = 11.sp,
-                                                        color = if (inv.paymentStatus == method && method == PaymentMethods.CREDIT) {
-                                                            a2.lowStockFg
-                                                        } else {
-                                                            MaterialTheme.colorScheme.onSurface
-                                                        }
-                                                    )
-                                                }
+                                                label = { Text("ج.س", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                                                modifier = Modifier.testTag("invoice_proforma_currency_SDG")
                                             )
+                                            LiveFilterChip(
+                                                selected = invCurr == proformaForeignOption,
+                                                onClick = {
+                                                    if (invCurr != proformaForeignOption) {
+                                                        onUpdateInvoiceCurrency(inv.invoiceNo, proformaForeignOption)
+                                                    }
+                                                },
+                                                label = { Text(CurrencyCodes.shortLabelAr(proformaForeignOption), fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                                                modifier = Modifier.testTag("invoice_proforma_currency_$proformaForeignOption")
+                                            )
+                                        } else {
+                                            Text(
+                                                text = "حالة الدفع:",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            PaymentMethods.all.forEach { method ->
+                                                LiveFilterChip(
+                                                    selected = inv.paymentStatus == method,
+                                                    onClick = {
+                                                        if (inv.paymentStatus != method) {
+                                                            onUpdatePaymentStatus(inv.invoiceNo, method)
+                                                        }
+                                                    },
+                                                    label = {
+                                                        Text(
+                                                            text = method,
+                                                            fontSize = 11.sp,
+                                                            color = if (inv.paymentStatus == method && method == PaymentMethods.CREDIT) {
+                                                                a2.lowStockFg
+                                                            } else {
+                                                                MaterialTheme.colorScheme.onSurface
+                                                            }
+                                                        )
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -528,17 +570,16 @@ fun InvoicesScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = if (showUsd) "الإجمالي ($)" else "الإجمالي (ج.س)",
+                                        text = "الإجمالي ($currLabel)",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                val displayRate = if (liveRate > 0.0) liveRate else inv.exchangeRateSnapshot
                                 inv.lines.forEachIndexed { idx, line ->
-                                    val unitUsd = line.resolvedUnitSellUsd(inv.exchangeRateSnapshot)
-                                    val unitLabel = if (showUsd) com.example.data.fmtUsd(unitUsd) else "${fmtNum(unitUsd * displayRate)} ج.س"
-                                    val lineTotLabel = if (showUsd) com.example.data.fmtUsd(unitUsd * line.qty) else "${fmtNum(unitUsd * line.qty * displayRate)} ج.س"
+                                    val unitAmt = inv.lineDisplayAmount(line, effUsdRate, effEgpRate)
+                                    val unitLabel = fmtCurrency(unitAmt, invCurr)
+                                    val lineTotLabel = fmtCurrency(unitAmt * line.qty, invCurr)
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -571,16 +612,12 @@ fun InvoicesScreen(
 
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                            val displayRate = if (liveRate > 0.0) liveRate else inv.exchangeRateSnapshot
+                            val subText = if (isForeign) fmtCurrency(inv.effectiveSubtotalForeign(effUsdRate, effEgpRate), invCurr) else "${fmtNum(inv.effectiveSubtotalUsd * effUsdRate)} ج.س"
+                            val discText = if (isForeign) fmtCurrency(inv.effectiveDiscountForeign(effUsdRate, effEgpRate), invCurr) else "${fmtNum(inv.effectiveDiscountUsd * effUsdRate)} ج.س"
+                            val netText = if (isForeign) fmtCurrency(inv.effectiveNetTotalForeign(effUsdRate, effEgpRate), invCurr) else "${fmtNum(inv.liveTotalSdg(effUsdRate, effEgpRate))} ج.س"
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                InvoiceTotalRow(
-                                    label = "الإجمالي قبل الخصم",
-                                    value = if (showUsd) com.example.data.fmtUsd(inv.effectiveSubtotalUsd) else "${fmtNum(inv.effectiveSubtotalUsd * displayRate)} ج.س"
-                                )
-                                InvoiceTotalRow(
-                                    label = "الخصم",
-                                    value = if (showUsd) com.example.data.fmtUsd(inv.effectiveDiscountUsd) else "${fmtNum(inv.effectiveDiscountUsd * displayRate)} ج.س"
-                                )
+                                InvoiceTotalRow(label = "الإجمالي قبل الخصم", value = subText)
+                                InvoiceTotalRow(label = "الخصم", value = discText)
                                 val netCardBg = MaterialTheme.colorScheme.primaryContainer
                                 val netCardFg = MaterialTheme.colorScheme.onPrimaryContainer
                                 Surface(
@@ -605,15 +642,15 @@ fun InvoicesScreen(
                                                 color = netCardFg
                                             )
                                             Text(
-                                                text = if (showUsd) com.example.data.fmtUsd(inv.effectiveNetTotalUsd) else "${fmtNum(inv.liveTotalSdg(displayRate))} ج.س",
+                                                text = netText,
                                                 style = MaterialTheme.typography.titleLarge,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 color = netCardFg
                                             )
                                         }
-                                        if (isProforma && showUsd) {
+                                        if (isProforma && isForeign) {
                                             Text(
-                                                text = "المعادل للتحويل الفوري اليوم ببنكك: ${fmtNum(inv.liveTotalSdg(displayRate))} ج.س",
+                                                text = "المعادل للتحويل الفوري اليوم ببنكك: ${fmtNum(inv.liveTotalSdg(effUsdRate, effEgpRate))} ج.س",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = netCardFg.copy(alpha = 0.85f)
@@ -622,6 +659,7 @@ fun InvoicesScreen(
                                     }
                                 }
                                 if (isCredit && inv.isFinal) {
+                                    val remForeign = inv.effectiveRemainingForeign(effUsdRate, effEgpRate)
                                     Surface(
                                         shape = RoundedCornerShape(16.dp),
                                         color = a2.lowStockBg
@@ -635,19 +673,19 @@ fun InvoicesScreen(
                                         ) {
                                             Column {
                                                 Text(
-                                                    text = "المتبقي آجل: ${com.example.data.fmtUsd(inv.remainingUsd)}",
+                                                    text = "المتبقي دين آجل: ${fmtCurrency(remForeign, invCurr)}",
                                                     style = MaterialTheme.typography.labelLarge,
                                                     fontWeight = FontWeight.ExtraBold,
                                                     color = a2.lowStockFg
                                                 )
                                                 Text(
-                                                    text = "المعادل اليوم: ${fmtNum(inv.liveRemainingSdg(displayRate))} ج.س",
+                                                    text = "المعادل اليوم: ${fmtNum(inv.liveRemainingSdg(effUsdRate, effEgpRate))} ج.س",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = a2.lowStockFg.copy(alpha = 0.85f)
                                                 )
                                             }
                                             TextButton(onClick = onOpenDebtsLedger) {
-                                                Text("دفتر الذمم", fontWeight = FontWeight.Bold, color = a2.lowStockFg)
+                                                Text("دفتر الديون", fontWeight = FontWeight.Bold, color = a2.lowStockFg)
                                             }
                                         }
                                     }
@@ -669,7 +707,7 @@ fun InvoicesScreen(
                                                 color = (if (isProfit) a2.inStockFg else a2.outOfStockFg).copy(alpha = 0.85f)
                                             )
                                             Text(
-                                                text = "الإجمالي بالدولار: ${com.example.data.fmtUsd(inv.effectiveNetTotalUsd)} • سعر الصرف: ${fmtNum(inv.exchangeRateSnapshot)} ج.س",
+                                                text = "الإجمالي: ${fmtCurrency(inv.effectiveNetTotalForeign(effUsdRate, effEgpRate), normBase)} • سعر الصرف: ${fmtNum(inv.displayRate(effUsdRate, effEgpRate))}",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = if (isProfit) a2.inStockFg else a2.outOfStockFg
                                             )
@@ -899,9 +937,9 @@ fun InvoicesScreen(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        if (showUsd) {
+                                        if (isForeign) {
                                             Text(
-                                                text = "المبلغ المعادل للتحويل اليوم: ${fmtNum(inv.liveTotalSdg(bRate))} ج.س",
+                                                text = "المبلغ المعادل للتحويل اليوم: ${fmtNum(inv.liveTotalSdg(effUsdRate, effEgpRate))} ج.س",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 color = MaterialTheme.colorScheme.primary
@@ -968,6 +1006,7 @@ fun InvoicesScreen(
                                     bankakAccountNumber = bankakAccountNumber,
                                     bankakAccountName = bankakAccountName,
                                     customerPhone = phone,
+                                    egpRate = egpRate,
                                     onComplete = { isGeneratingPdf = false },
                                     onError = { msg ->
                                         isGeneratingPdf = false
@@ -1017,7 +1056,8 @@ fun InvoicesScreen(
                                     accentColorHex = accentColorHex,
                                     liveRate = liveRate,
                                     bankakAccountNumber = bankakAccountNumber,
-                                    bankakAccountName = bankakAccountName
+                                    bankakAccountName = bankakAccountName,
+                                    egpRate = egpRate
                                 )
                             },
                             interactionSource = printInteraction,

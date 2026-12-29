@@ -5,7 +5,49 @@ import java.util.Locale
 
 const val FOUNDER_EMAIL = "abdallamoneer31@gmail.com"
 const val DEFAULT_USD_RATE = 2600.0
+const val DEFAULT_EGP_RATE = 52.0
 const val TRIAL_DURATION_DAYS = 14L
+
+object CurrencyCodes {
+    const val SDG = "SDG"
+    const val USD = "USD"
+    const val EGP = "EGP"
+
+    val foreignChoices = listOf(USD, EGP)
+
+    fun normalizeForeign(raw: String?): String =
+        if (raw.equals(EGP, ignoreCase = true)) EGP else USD
+
+    fun normalizeAny(raw: String?): String = when {
+        raw.equals(EGP, ignoreCase = true) -> EGP
+        raw.equals(USD, ignoreCase = true) -> USD
+        else -> SDG
+    }
+
+    fun symbol(code: String): String = when (normalizeAny(code)) {
+        USD -> "$"
+        EGP -> "ج.م"
+        else -> "ج.س"
+    }
+
+    fun labelAr(code: String): String = when (normalizeAny(code)) {
+        USD -> "دولار ($)"
+        EGP -> "جنيه مصري (ج.م)"
+        else -> "جنيه سوداني (ج.س)"
+    }
+
+    fun shortLabelAr(code: String): String = when (normalizeAny(code)) {
+        USD -> "دولار"
+        EGP -> "ج.م"
+        else -> "ج.س"
+    }
+
+    fun rateFor(code: String, usdRate: Double, egpRate: Double): Double = when (normalizeAny(code)) {
+        USD -> if (usdRate > 0.0) usdRate else DEFAULT_USD_RATE
+        EGP -> if (egpRate > 0.0) egpRate else DEFAULT_EGP_RATE
+        else -> 1.0
+    }
+}
 
 data class Product(
     val code: String,
@@ -17,10 +59,19 @@ data class Product(
     val costEgp: Double,
     val sellSdg: Double,
     val costUsd: Double = costEgp,
-    val sellUsd: Double = 0.0
+    val sellUsd: Double = 0.0,
+    val costCurrency: String = CurrencyCodes.USD,
+    val costAmount: Double = 0.0
 ) {
     val currentQty: Int get() = (manualQty - soldQty).coerceAtLeast(0)
+    val effectiveCostCurrency: String get() = CurrencyCodes.normalizeForeign(costCurrency)
     val effectiveCostUsd: Double get() = if (costUsd > 0.0) costUsd else costEgp
+    val effectiveCostAmount: Double
+        get() = when {
+            costAmount > 0.0 -> costAmount
+            effectiveCostCurrency == CurrencyCodes.EGP && costEgp > 0.0 -> costEgp
+            else -> effectiveCostUsd
+        }
 
     fun effectiveSellUsd(rate: Double): Double = when {
         sellUsd > 0.0 -> sellUsd
@@ -33,12 +84,33 @@ data class Product(
         else -> sellSdg
     }
 
+    fun costInSdg(usdRate: Double, egpRate: Double): Double {
+        val safeUsd = if (usdRate > 0.0) usdRate else DEFAULT_USD_RATE
+        val safeEgp = if (egpRate > 0.0) egpRate else DEFAULT_EGP_RATE
+        return if (effectiveCostCurrency == CurrencyCodes.EGP) {
+            effectiveCostAmount * safeEgp
+        } else {
+            effectiveCostAmount * safeUsd
+        }
+    }
+
+    fun costInRef(refCurrency: String, usdRate: Double, egpRate: Double): Double {
+        val target = CurrencyCodes.normalizeForeign(refCurrency)
+        if (effectiveCostCurrency == target) return effectiveCostAmount
+        val rate = CurrencyCodes.rateFor(target, usdRate, egpRate)
+        return if (rate > 0.0) costInSdg(usdRate, egpRate) / rate else 0.0
+    }
+
+    fun sellInSdg(usdRate: Double): Double = if (sellSdg > 0.0) sellSdg else effectiveSellSdg(usdRate)
     fun costSdg(rate: Double): Double = effectiveCostUsd * rate
     fun unitProfitUsd(rate: Double): Double = effectiveSellUsd(rate) - effectiveCostUsd
     fun unitProfitSdg(rate: Double): Double = effectiveSellSdg(rate) - costSdg(rate)
+    fun unitProfitInSdg(usdRate: Double, egpRate: Double): Double =
+        sellInSdg(usdRate) - costInSdg(usdRate, egpRate)
     fun totalCostUsd(): Double = currentQty * effectiveCostUsd
     fun totalRetailUsd(rate: Double): Double = currentQty * effectiveSellUsd(rate)
     fun totalCostSdg(rate: Double): Double = currentQty * costSdg(rate)
+    fun totalCostInSdg(usdRate: Double, egpRate: Double): Double = currentQty * costInSdg(usdRate, egpRate)
     fun totalRetailSdg(rate: Double): Double = currentQty * effectiveSellSdg(rate)
     val totalRetailSdg: Double get() = currentQty * sellSdg
 
@@ -120,10 +192,25 @@ data class Invoice(
     val netTotalUsd: Double = 0.0,
     val paidAmountUsd: Double = 0.0,
     val paidAmountSdg: Double = 0.0,
-    val bankakRef: String = ""
+    val bankakRef: String = "",
+    val invoiceCurrency: String = "",
+    val referenceCurrency: String = CurrencyCodes.USD,
+    val referenceRateSnapshot: Double = 0.0,
+    val subtotalRef: Double = 0.0,
+    val discountRef: Double = 0.0,
+    val netTotalRef: Double = 0.0,
+    val paidAmountRef: Double = 0.0
 ) {
     val isProforma: Boolean get() = invoiceType == InvoiceTypes.PROFORMA
     val isFinal: Boolean get() = !isProforma
+    val effectiveReferenceCurrency: String get() = CurrencyCodes.normalizeForeign(referenceCurrency)
+    val effectiveInvoiceCurrency: String
+        get() = when {
+            invoiceCurrency.isNotBlank() -> CurrencyCodes.normalizeAny(invoiceCurrency)
+            paymentStatus == PaymentMethods.CREDIT -> effectiveReferenceCurrency
+            else -> CurrencyCodes.SDG
+        }
+    val isForeignCurrency: Boolean get() = effectiveInvoiceCurrency != CurrencyCodes.SDG
     val subtotalSdg: Double get() = lines.sumOf { it.lineTotalSdg }
     val netTotalSdg: Double get() = (subtotalSdg - discountSdg).coerceAtLeast(0.0)
     val totalCostSdg: Double get() = costOverrideSdg ?: lines.sumOf { it.lineCostSdg }
@@ -141,10 +228,93 @@ data class Invoice(
         get() = if (paymentStatus == PaymentMethods.CREDIT) {
             (effectiveNetTotalUsd - paidAmountUsd).coerceAtLeast(0.0)
         } else 0.0
+
+    fun displayRate(usdRate: Double, egpRate: Double): Double =
+        when (effectiveInvoiceCurrency) {
+            CurrencyCodes.EGP -> if (egpRate > 0.0) egpRate else if (referenceRateSnapshot > 0.0) referenceRateSnapshot else DEFAULT_EGP_RATE
+            CurrencyCodes.USD -> if (usdRate > 0.0) usdRate else if (exchangeRateSnapshot > 0.0) exchangeRateSnapshot else DEFAULT_USD_RATE
+            else -> 1.0
+        }
+
+    fun effectiveSubtotalForeign(usdRate: Double, egpRate: Double): Double {
+        if (effectiveInvoiceCurrency == CurrencyCodes.EGP) {
+            if (subtotalRef > 0.0 && effectiveReferenceCurrency == CurrencyCodes.EGP) return subtotalRef
+            val r = if (referenceRateSnapshot > 0.0) referenceRateSnapshot else if (egpRate > 0.0) egpRate else DEFAULT_EGP_RATE
+            return if (r > 0.0) subtotalSdg / r else 0.0
+        }
+        return effectiveSubtotalUsd
+    }
+
+    fun effectiveDiscountForeign(usdRate: Double, egpRate: Double): Double {
+        if (effectiveInvoiceCurrency == CurrencyCodes.EGP) {
+            if ((discountRef > 0.0 || subtotalRef > 0.0) && effectiveReferenceCurrency == CurrencyCodes.EGP) return discountRef
+            val r = if (referenceRateSnapshot > 0.0) referenceRateSnapshot else if (egpRate > 0.0) egpRate else DEFAULT_EGP_RATE
+            return if (r > 0.0) discountSdg / r else 0.0
+        }
+        return effectiveDiscountUsd
+    }
+
+    fun effectiveNetTotalForeign(usdRate: Double, egpRate: Double): Double {
+        if (effectiveInvoiceCurrency == CurrencyCodes.EGP) {
+            if (netTotalRef > 0.0 && effectiveReferenceCurrency == CurrencyCodes.EGP) return netTotalRef
+            val r = if (referenceRateSnapshot > 0.0) referenceRateSnapshot else if (egpRate > 0.0) egpRate else DEFAULT_EGP_RATE
+            return if (r > 0.0) netTotalSdg / r else 0.0
+        }
+        return effectiveNetTotalUsd
+    }
+
+    fun effectiveRemainingForeign(usdRate: Double, egpRate: Double): Double {
+        if (paymentStatus != PaymentMethods.CREDIT) return 0.0
+        if (effectiveInvoiceCurrency == CurrencyCodes.EGP) {
+            val net = effectiveNetTotalForeign(usdRate, egpRate)
+            val paid = if (paidAmountRef > 0.0 && effectiveReferenceCurrency == CurrencyCodes.EGP) paidAmountRef else 0.0
+            return (net - paid).coerceAtLeast(0.0)
+        }
+        return remainingUsd
+    }
+
     fun liveTotalSdg(liveRate: Double): Double =
         if (liveRate > 0.0) effectiveNetTotalUsd * liveRate else netTotalSdg
+
+    fun liveTotalSdg(usdRate: Double, egpRate: Double): Double =
+        when (effectiveInvoiceCurrency) {
+            CurrencyCodes.EGP -> effectiveNetTotalForeign(usdRate, egpRate) * displayRate(usdRate, egpRate)
+            CurrencyCodes.USD -> effectiveNetTotalUsd * displayRate(usdRate, egpRate)
+            else -> if (netTotalSdg > 0.0) netTotalSdg else if (usdRate > 0.0) effectiveNetTotalUsd * usdRate else 0.0
+        }
+
     fun liveRemainingSdg(liveRate: Double): Double =
         if (liveRate > 0.0) remainingUsd * liveRate else 0.0
+
+    fun liveRemainingSdg(usdRate: Double, egpRate: Double): Double =
+        if (effectiveInvoiceCurrency == CurrencyCodes.EGP) {
+            effectiveRemainingForeign(usdRate, egpRate) * displayRate(usdRate, egpRate)
+        } else {
+            liveRemainingSdg(usdRate)
+        }
+
+    fun lineDisplayAmount(line: InvoiceLine, usdRate: Double, egpRate: Double): Double =
+        when (effectiveInvoiceCurrency) {
+            CurrencyCodes.EGP -> {
+                val r = if (referenceRateSnapshot > 0.0 && effectiveReferenceCurrency == CurrencyCodes.EGP) {
+                    referenceRateSnapshot
+                } else {
+                    if (egpRate > 0.0) egpRate else DEFAULT_EGP_RATE
+                }
+                if (r > 0.0) line.lineTotalSdg / r else 0.0
+            }
+            CurrencyCodes.USD -> line.lineTotalUsd(exchangeRateSnapshot)
+            else -> {
+                if (effectiveReferenceCurrency == CurrencyCodes.EGP && line.lineTotalSdg > 0.0) {
+                    line.lineTotalSdg
+                } else if (usdRate > 0.0 && line.unitSellUsd > 0.0) {
+                    line.unitSellUsd * line.qty * usdRate
+                } else {
+                    line.lineTotalSdg
+                }
+            }
+        }
+
     val equivalentEgp: Double
         get() = effectiveNetTotalUsd
 }
@@ -283,4 +453,10 @@ fun fmtUsd(value: Double): String {
         maximumFractionDigits = 2
     }.format(value)
     return "$$formatted"
+}
+
+fun fmtCurrency(value: Double, currencyCode: String): String = when (CurrencyCodes.normalizeAny(currencyCode)) {
+    CurrencyCodes.USD -> fmtUsd(value)
+    CurrencyCodes.EGP -> "${fmtNum(value)} ج.م"
+    else -> "${fmtNum(value)} ج.س"
 }

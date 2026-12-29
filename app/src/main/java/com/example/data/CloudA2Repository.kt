@@ -202,6 +202,31 @@ class CloudA2Repository(private val context: Context) {
         awaitClose { registration.remove() }
     }
 
+    fun observeProductCostDetails(companyId: String): Flow<Map<String, CloudProductCost>> = callbackFlow {
+        val path = "companies/$companyId/product_costs"
+        val registration = productCostsCol(companyId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    handleFirestoreError(error, OperationType.LIST, path)
+                    trySend(emptyMap())
+                    return@addSnapshotListener
+                }
+                val map = buildMap {
+                    snapshot?.documents.orEmpty().forEach { doc ->
+                        val item = doc.toObject(
+                            CloudProductCost::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                        if (item != null) {
+                            put(item.code.ifBlank { doc.id }, item)
+                        }
+                    }
+                }
+                trySend(map)
+            }
+        awaitClose { registration.remove() }
+    }
+
     fun observeCustomers(companyId: String): Flow<List<String>> = callbackFlow {
         val path = "companies/$companyId/customers"
         val registration = customersCol(companyId)
@@ -704,6 +729,8 @@ class CloudA2Repository(private val context: Context) {
                 put("name", trimmedName)
                 put("inviteCode", inviteCode)
                 put("exchangeRate", initialRate)
+                put("egpExchangeRate", DEFAULT_EGP_RATE)
+                put("baseCurrency", CurrencyCodes.USD)
                 put("currency", "SDG")
                 put("ownerUid", uid)
                 if (logoDataUrl.isNotBlank()) put("logoDataUrl", logoDataUrl)
@@ -1026,6 +1053,35 @@ class CloudA2Repository(private val context: Context) {
         handleFirestoreError(it, OperationType.UPDATE, "companies/$companyId")
     }
 
+    suspend fun updateEgpExchangeRate(companyId: String, newRate: Double): Result<Unit> = runCatching {
+        companyDoc(companyId)
+            .update(
+                mapOf(
+                    "egpExchangeRate" to newRate,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        Unit
+    }.onFailure {
+        if (it is CancellationException) throw it
+        handleFirestoreError(it, OperationType.UPDATE, "companies/$companyId")
+    }
+
+    suspend fun updateBaseCurrency(companyId: String, baseCurrency: String): Result<Unit> = runCatching {
+        val normalized = CurrencyCodes.normalizeForeign(baseCurrency)
+        companyDoc(companyId)
+            .update(
+                mapOf(
+                    "baseCurrency" to normalized,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        Unit
+    }.onFailure {
+        if (it is CancellationException) throw it
+        handleFirestoreError(it, OperationType.UPDATE, "companies/$companyId")
+    }
+
     suspend fun updateCompanyBranding(
         companyId: String,
         inviteCode: String,
@@ -1138,12 +1194,17 @@ class CloudA2Repository(private val context: Context) {
         reorderLevel: Int,
         costUsd: Double,
         sellUsd: Double,
-        liveRate: Double
+        liveRate: Double,
+        costCurrency: String = CurrencyCodes.USD,
+        costAmount: Double = costUsd,
+        sellSdgOverride: Double? = null
     ): Result<Unit> = runCatching {
         val docId = safeId(code, "P")
-        val safeSellUsd = sellUsd.coerceAtLeast(0.0)
+        val normCostCurrency = CurrencyCodes.normalizeForeign(costCurrency)
+        val safeSellSdg = (sellSdgOverride ?: (sellUsd * liveRate.coerceAtLeast(0.01))).coerceAtLeast(0.0)
+        val safeSellUsd = if (sellUsd > 0.0) sellUsd else if (liveRate > 0.0) safeSellSdg / liveRate else 0.0
         val safeCostUsd = costUsd.coerceAtLeast(0.0)
-        val sellSdg = (safeSellUsd * liveRate.coerceAtLeast(0.01)).coerceAtLeast(0.0)
+        val safeCostAmount = costAmount.coerceAtLeast(0.0)
         val batch = firestore.batch()
         if (existingSoldQty == null) {
             batch.set(
@@ -1155,7 +1216,7 @@ class CloudA2Repository(private val context: Context) {
                     "manualQty" to manualQty.coerceAtLeast(0),
                     "soldQty" to 0,
                     "reorderLevel" to reorderLevel.coerceAtLeast(0),
-                    "sellSdg" to sellSdg,
+                    "sellSdg" to safeSellSdg,
                     "sellUsd" to safeSellUsd,
                     "ceoUid" to ceoUid,
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -1167,6 +1228,8 @@ class CloudA2Repository(private val context: Context) {
                     "code" to docId,
                     "costEgp" to safeCostUsd,
                     "costUsd" to safeCostUsd,
+                    "costCurrency" to normCostCurrency,
+                    "costAmount" to safeCostAmount,
                     "ceoUid" to ceoUid,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -1179,7 +1242,7 @@ class CloudA2Repository(private val context: Context) {
                     "category" to category.trim().ifBlank { "عام" }.take(80),
                     "manualQty" to manualQty.coerceAtLeast(0),
                     "reorderLevel" to reorderLevel.coerceAtLeast(0),
-                    "sellSdg" to sellSdg,
+                    "sellSdg" to safeSellSdg,
                     "sellUsd" to safeSellUsd,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -1190,6 +1253,8 @@ class CloudA2Repository(private val context: Context) {
                     "code" to docId,
                     "costEgp" to safeCostUsd,
                     "costUsd" to safeCostUsd,
+                    "costCurrency" to normCostCurrency,
+                    "costAmount" to safeCostAmount,
                     "ceoUid" to ceoUid,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -1351,26 +1416,38 @@ class CloudA2Repository(private val context: Context) {
         paidAmountUsd: Double = 0.0,
         paidAmountSdg: Double = 0.0,
         bankakRef: String = "",
-        isOnline: Boolean = true
+        isOnline: Boolean = true,
+        invoiceCurrency: String = CurrencyCodes.SDG,
+        referenceCurrency: String = CurrencyCodes.USD,
+        egpRate: Double = DEFAULT_EGP_RATE
     ): Result<String> {
         val invoiceId = "inv_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
         val isProforma = invoiceType == InvoiceTypes.PROFORMA
         val safeRate = exchangeRate.coerceAtLeast(0.01)
+        val safeEgpRate = egpRate.coerceAtLeast(0.01)
+        val normRefCurrency = CurrencyCodes.normalizeForeign(referenceCurrency)
+        val normInvCurrency = CurrencyCodes.normalizeAny(invoiceCurrency)
+        val refRate = CurrencyCodes.rateFor(normRefCurrency, safeRate, safeEgpRate)
         val safeName = safeDisplayName(createdByName, null)
-        val subtotalUsd = cart.sumOf { it.product.effectiveSellUsd(safeRate) * it.qty }
+        val subtotalSdg = cart.sumOf { it.product.sellInSdg(safeRate) * it.qty }
         val safeDiscountUsd = discountUsd.coerceAtLeast(0.0)
-        val netTotalUsd = (subtotalUsd - safeDiscountUsd).coerceAtLeast(0.0)
-        val subtotalSdg = subtotalUsd * safeRate
         val discountSdg = safeDiscountUsd * safeRate
-        val netTotalSdg = netTotalUsd * safeRate
-        val totalCostSdg = cart.sumOf { it.product.effectiveCostUsd * safeRate * it.qty }
+        val netTotalSdg = (subtotalSdg - discountSdg).coerceAtLeast(0.0)
+        val subtotalUsd = subtotalSdg / safeRate
+        val netTotalUsd = netTotalSdg / safeRate
+        val subtotalRef = subtotalSdg / refRate
+        val discountRef = discountSdg / refRate
+        val netTotalRef = netTotalSdg / refRate
+        val paidAmountRef = if (paidAmountSdg > 0.0) paidAmountSdg / refRate else 0.0
+        val totalCostSdg = cart.sumOf { it.product.costInSdg(safeRate, safeEgpRate) * it.qty }
         val cloudLines = cart.map { item ->
-            val uUsd = item.product.effectiveSellUsd(safeRate)
+            val uSdg = item.product.sellInSdg(safeRate)
             buildMap<String, Any> {
                 put("code", safeId(item.product.code, "P"))
                 put("name", item.product.name.trim().take(160))
                 put("qty", item.qty)
-                put("unitSellSdg", uUsd * safeRate)
+                put("unitSellSdg", uSdg)
+                put("unitSellUsd", if (safeRate > 0.0) uSdg / safeRate else 0.0)
             }
         }
         val invoiceData = buildMap<String, Any> {
@@ -1381,6 +1458,13 @@ class CloudA2Repository(private val context: Context) {
             put("paymentStatus", paymentStatus.take(40))
             put("discountSdg", discountSdg)
             put("exchangeRateSnapshot", safeRate)
+            put("invoiceCurrency", normInvCurrency)
+            put("referenceCurrency", normRefCurrency)
+            put("referenceRateSnapshot", refRate)
+            put("subtotalRef", subtotalRef)
+            put("discountRef", discountRef)
+            put("netTotalRef", netTotalRef)
+            if (paidAmountRef > 0.0) put("paidAmountRef", paidAmountRef)
             put("invoiceType", if (isProforma) InvoiceTypes.PROFORMA else InvoiceTypes.FINAL)
             put("lines", cloudLines)
             put("subtotalSdg", subtotalSdg)
@@ -1535,10 +1619,16 @@ class CloudA2Repository(private val context: Context) {
                     )
                 }
 
+                val nextCurrency = if (paymentStatus == PaymentMethods.CREDIT) {
+                    invoice.effectiveReferenceCurrency
+                } else {
+                    CurrencyCodes.SDG
+                }
                 val invoiceUpdates = buildMap<String, Any> {
                     put("invoiceNo", newInvoiceNo.take(40))
                     put("date", todayString())
                     put("paymentStatus", paymentStatus.take(40))
+                    put("invoiceCurrency", nextCurrency)
                     put("invoiceType", InvoiceTypes.FINAL)
                     if (bankakRef.isNotBlank()) put("bankakRef", bankakRef.trim().take(80))
                     put("updatedAt", FieldValue.serverTimestamp())
@@ -1561,11 +1651,38 @@ class CloudA2Repository(private val context: Context) {
         companyId: String,
         invoiceDocId: String,
         newStatus: String,
-        bankakRef: String? = null
+        bankakRef: String? = null,
+        referenceCurrency: String = CurrencyCodes.USD
     ): Result<Unit> = runCatching {
+        val nextCurrency = if (newStatus == PaymentMethods.CREDIT) {
+            CurrencyCodes.normalizeForeign(referenceCurrency)
+        } else {
+            CurrencyCodes.SDG
+        }
         val updates = buildMap<String, Any> {
             put("paymentStatus", newStatus.take(40))
+            put("invoiceCurrency", nextCurrency)
             if (!bankakRef.isNullOrBlank()) put("bankakRef", bankakRef.trim().take(80))
+            put("updatedAt", FieldValue.serverTimestamp())
+        }
+        invoicesCol(companyId).document(invoiceDocId).update(updates).await()
+        Unit
+    }.onFailure {
+        if (it is CancellationException) throw it
+        handleFirestoreError(it, OperationType.UPDATE, "companies/$companyId/invoices/$invoiceDocId")
+    }
+
+    suspend fun updateInvoiceCurrency(
+        companyId: String,
+        invoiceDocId: String,
+        newCurrency: String
+    ): Result<Unit> = runCatching {
+        val norm = CurrencyCodes.normalizeAny(newCurrency)
+        val updates = buildMap<String, Any> {
+            put("invoiceCurrency", norm)
+            if (norm != CurrencyCodes.SDG) {
+                put("referenceCurrency", norm)
+            }
             put("updatedAt", FieldValue.serverTimestamp())
         }
         invoicesCol(companyId).document(invoiceDocId).update(updates).await()

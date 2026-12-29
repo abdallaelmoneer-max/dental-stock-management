@@ -638,8 +638,11 @@ function WorkspaceShell({
           ) : ws.selectedTab === "DASHBOARD" ? (
             <DashboardView
               exchangeRate={ws.exchangeRate}
+              egpExchangeRate={ws.egpExchangeRate}
+              baseCurrency={ws.baseCurrency}
               products={ws.products}
               invoices={ws.invoices}
+              customerRecords={ws.customerRecords}
               archivedCount={ws.archivedInvoices.length}
               teamCount={ws.members.length}
               inviteCode={ws.inviteCode}
@@ -654,7 +657,10 @@ function WorkspaceShell({
                 ws.openInvoicesWithFilter(InvoiceFilters.ARCHIVE)
               }
               onUpdateRate={ws.updateExchangeRate}
+              onUpdateEgpRate={ws.updateEgpExchangeRate}
+              onUpdateBaseCurrency={ws.updateBaseCurrency}
               onAddCustomer={(n, p) => ws.addCustomer(n, p, false)}
+              onUpdateCustomerPhone={ws.updateCustomerPhone}
               onStartNewSale={() => ws.openNewSale(InvoiceTypes.FINAL)}
               onStartProforma={() => ws.openNewSale(InvoiceTypes.PROFORMA)}
               onResumeCart={() => ws.openNewSale(ws.selectedInvoiceType)}
@@ -670,6 +676,9 @@ function WorkspaceShell({
               products={ws.products}
               customers={ws.customers}
               exchangeRate={ws.exchangeRate}
+              egpExchangeRate={ws.egpExchangeRate}
+              baseCurrency={ws.baseCurrency}
+              proformaCurrency={ws.proformaCurrency}
               invoiceType={ws.selectedInvoiceType}
               selectedCustomer={ws.selectedCustomer}
               paymentMethod={ws.paymentMethod}
@@ -679,6 +688,7 @@ function WorkspaceShell({
               cart={ws.cart}
               isSaving={ws.isSavingInvoice}
               onInvoiceTypeChange={ws.setInvoiceType}
+              onProformaCurrencyChange={ws.setProformaCurrency}
               onSelectCustomer={ws.setSelectedCustomer}
               onAddCustomer={(n, p) => ws.addCustomer(n, p, true)}
               onSelectPaymentMethod={ws.setPaymentMethod}
@@ -696,6 +706,8 @@ function WorkspaceShell({
             <InventoryView
               products={ws.products}
               exchangeRate={ws.exchangeRate}
+              egpExchangeRate={ws.egpExchangeRate}
+              baseCurrency={ws.baseCurrency}
               statusFilter={ws.inventoryStatusFilter}
               onStatusFilterChange={ws.setInventoryStatusFilter}
               onSaveProduct={ws.saveProduct}
@@ -711,6 +723,11 @@ function WorkspaceShell({
               bankakAccountNumber={ws.bankakAccountNumber}
               bankakAccountName={ws.bankakAccountName}
               exchangeRate={ws.exchangeRate}
+              egpRate={ws.egpExchangeRate}
+              baseCurrency={ws.baseCurrency}
+              customerPhoneLookup={(name) =>
+                ws.customerRecords.find((c) => c.name === name)?.phone ?? ""
+              }
               invoices={ws.invoices}
               archivedInvoices={ws.archivedInvoices}
               members={ws.members}
@@ -722,6 +739,7 @@ function WorkspaceShell({
               onSelectInvoice={ws.setActiveInvoiceNo}
               onOpenDebts={() => setShowDebts(true)}
               onUpdatePaymentStatus={ws.updateInvoicePaymentStatus}
+              onUpdateInvoiceCurrency={ws.updateInvoiceCurrency}
               onConvertProforma={ws.convertProformaToFinal}
               onEditInCart={ws.loadInvoiceIntoCart}
               onSoftDelete={ws.softDeleteInvoice}

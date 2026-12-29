@@ -68,7 +68,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.CurrencyCodes
+import com.example.data.DEFAULT_EGP_RATE
 import com.example.data.Product
+import com.example.data.fmtCurrency
 import com.example.data.fmtNum
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.LiveFilterChip
@@ -85,10 +88,23 @@ import java.util.Locale
 fun InventoryScreen(
     products: List<Product>,
     exchangeRate: Double,
+    egpExchangeRate: Double = DEFAULT_EGP_RATE,
+    baseCurrency: String = CurrencyCodes.USD,
     statusFilter: String,
     isCeo: Boolean = true,
     onStatusFilterChange: (String) -> Unit,
-    onSaveProduct: (String, String, String, Int, Int, Double, Double) -> Unit,
+    onSaveProduct: (
+        code: String,
+        name: String,
+        category: String,
+        manualQty: Int,
+        reorderLevel: Int,
+        costUsd: Double,
+        sellUsd: Double,
+        costCurrency: String,
+        costAmount: Double,
+        sellSdgOverride: Double?
+    ) -> Unit,
     onQuickRestock: (Product, Int) -> Unit,
     onDeleteProduct: (Product) -> Unit = {}
 ) {
@@ -230,6 +246,8 @@ fun InventoryScreen(
                     InventoryProductCard(
                         product = prod,
                         exchangeRate = exchangeRate,
+                        egpExchangeRate = egpExchangeRate,
+                        baseCurrency = baseCurrency,
                         isCeo = isCeo,
                         onClick = { if (isCeo) editingProduct = prod }
                     )
@@ -273,6 +291,8 @@ fun InventoryScreen(
             product = editingProduct,
             suggestedCode = nextCode,
             exchangeRate = exchangeRate,
+            egpExchangeRate = egpExchangeRate,
+            baseCurrency = baseCurrency,
             existingCategories = categories.filter { it != "الكل" },
             onDismiss = {
                 editingProduct = null
@@ -282,8 +302,8 @@ fun InventoryScreen(
                 editingProduct?.let { onQuickRestock(it, units) }
                 editingProduct = null
             },
-            onSave = { code, name, cat, qty, reorder, egp, sdg ->
-                onSaveProduct(code, name, cat, qty, reorder, egp, sdg)
+            onSave = { code, name, cat, qty, reorder, costUsd, sellUsd, costCurr, costAmt, sellSdgOvr ->
+                onSaveProduct(code, name, cat, qty, reorder, costUsd, sellUsd, costCurr, costAmt, sellSdgOvr)
                 editingProduct = null
                 addingNew = false
             },
@@ -299,15 +319,25 @@ fun InventoryScreen(
 private fun InventoryProductCard(
     product: Product,
     exchangeRate: Double,
+    egpExchangeRate: Double,
+    baseCurrency: String,
     isCeo: Boolean,
     onClick: () -> Unit
 ) {
     val a2 = LocalA2Colors.current
-    val costUsd = product.effectiveCostUsd
-    val sellUsd = product.effectiveSellUsd(exchangeRate)
-    val sellSdg = product.effectiveSellSdg(exchangeRate)
-    val unitProfitUsd = product.unitProfitUsd(exchangeRate)
-    val unitProfitSdg = product.unitProfitSdg(exchangeRate)
+    val normBase = CurrencyCodes.normalizeForeign(baseCurrency)
+    val costCurrency = CurrencyCodes.normalizeForeign(product.costCurrency)
+    val costAmt = product.costAmount
+    val costSdg = product.costInSdg(exchangeRate, egpExchangeRate)
+    val sellSdg = product.sellInSdg(exchangeRate)
+    val sellInBase = if (normBase == CurrencyCodes.EGP && egpExchangeRate > 0.0) {
+        sellSdg / egpExchangeRate
+    } else {
+        product.effectiveSellUsd(exchangeRate)
+    }
+    val unitProfitSdg = product.unitProfitInSdg(exchangeRate, egpExchangeRate)
+    val baseRate = CurrencyCodes.rateFor(normBase, exchangeRate, egpExchangeRate)
+    val unitProfitBase = if (baseRate > 0.0) unitProfitSdg / baseRate else 0.0
     val cardShape = RoundedCornerShape(26.dp)
 
     val cardInteraction = remember { MutableInteractionSource() }
@@ -423,19 +453,19 @@ private fun InventoryProductCard(
                     )
                     if (isCeo) {
                         Text(
-                            text = "التكلفة: ${fmtNum(costUsd * exchangeRate)} ج.س",
+                            text = "التكلفة: ${fmtNum(costSdg)} ج.س",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "داخلي: بيع ${com.example.data.fmtUsd(sellUsd)} • تكلفة ${com.example.data.fmtUsd(costUsd)}",
+                            text = "داخلي: بيع ${fmtCurrency(sellInBase, normBase)} • تكلفة ${fmtCurrency(costAmt, costCurrency)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
                         )
                     }
                 }
                 if (isCeo) {
-                    val isProfit = unitProfitUsd >= 0
+                    val isProfit = unitProfitSdg >= 0
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = if (isProfit) a2.inStockBg else a2.outOfStockBg
@@ -450,7 +480,7 @@ private fun InventoryProductCard(
                                 color = (if (isProfit) a2.inStockFg else a2.outOfStockFg).copy(alpha = 0.85f)
                             )
                             Text(
-                                text = com.example.data.fmtUsd(unitProfitUsd),
+                                text = fmtCurrency(unitProfitBase, normBase),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (isProfit) a2.inStockFg else a2.outOfStockFg
@@ -510,10 +540,23 @@ private fun ProductEditDialog(
     product: Product?,
     suggestedCode: String,
     exchangeRate: Double,
+    egpExchangeRate: Double,
+    baseCurrency: String,
     existingCategories: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onQuickRestock: (Int) -> Unit,
-    onSave: (String, String, String, Int, Int, Double, Double) -> Unit,
+    onSave: (
+        code: String,
+        name: String,
+        category: String,
+        manualQty: Int,
+        reorderLevel: Int,
+        costUsd: Double,
+        sellUsd: Double,
+        costCurrency: String,
+        costAmount: Double,
+        sellSdgOverride: Double?
+    ) -> Unit,
     onDelete: (Product) -> Unit
 ) {
     val a2 = LocalA2Colors.current
@@ -530,22 +573,33 @@ private fun ProductEditDialog(
     }
     var qty by remember { mutableStateOf((product?.manualQty ?: 0).toString()) }
     val preservedReorder = product?.reorderLevel ?: 2
-    val safeRate = if (exchangeRate > 0.0) exchangeRate else 1.0
-    var costUsdText by remember {
-        mutableStateOf(formatEditableDecimal(product?.effectiveCostUsd ?: 0.0))
+    val safeUsdRate = if (exchangeRate > 0.0) exchangeRate else 1.0
+    val safeEgpRate = if (egpExchangeRate > 0.0) egpExchangeRate else DEFAULT_EGP_RATE
+    var costCurrency by remember(product?.code, baseCurrency) {
+        mutableStateOf(
+            if (product != null) CurrencyCodes.normalizeForeign(product.costCurrency)
+            else CurrencyCodes.normalizeForeign(baseCurrency)
+        )
     }
-    var sellSdgText by remember {
-        val initSdg = (product?.effectiveSellUsd(safeRate) ?: 0.0) * safeRate
+    var costAmtText by remember(product?.code) {
+        val initAmt = product?.costAmount ?: 0.0
+        mutableStateOf(formatEditableDecimal(initAmt))
+    }
+    var sellSdgText by remember(product?.code) {
+        val initSdg = (product?.sellInSdg(safeUsdRate) ?: 0.0)
         mutableStateOf(if (initSdg == 0.0) "" else fmtNum(initSdg).replace(",", ""))
     }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
-    val previewCostUsd = costUsdText.replace(",", "").toDoubleOrNull() ?: 0.0
-    val previewCostSdg = previewCostUsd * safeRate
+    val activeCostRate = CurrencyCodes.rateFor(costCurrency, safeUsdRate, safeEgpRate)
+    val previewCostAmt = costAmtText.replace(",", "").toDoubleOrNull() ?: 0.0
+    val previewCostSdg = previewCostAmt * activeCostRate
+    val previewCostUsd = if (safeUsdRate > 0.0) previewCostSdg / safeUsdRate else 0.0
     val previewSellSdg = sellSdgText.replace(",", "").toDoubleOrNull() ?: 0.0
-    val previewSellUsd = previewSellSdg / safeRate
-    val previewProfitUsd = previewSellUsd - previewCostUsd
+    val previewSellUsd = if (safeUsdRate > 0.0) previewSellSdg / safeUsdRate else 0.0
+    val previewSellInCostCurr = if (activeCostRate > 0.0) previewSellSdg / activeCostRate else 0.0
     val previewProfitSdg = previewSellSdg - previewCostSdg
+    val previewProfitInCostCurr = previewSellInCostCurr - previewCostAmt
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -667,11 +721,35 @@ private fun ProductEditDialog(
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "عملة التكلفة:",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    CurrencyCodes.foreignChoices.forEach { codeChoice ->
+                        LiveFilterChip(
+                            selected = costCurrency == codeChoice,
+                            onClick = { costCurrency = codeChoice },
+                            label = {
+                                Text(
+                                    text = CurrencyCodes.shortLabelAr(codeChoice),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            modifier = Modifier.testTag("product_cost_currency_$codeChoice")
+                        )
+                    }
+                }
                 OutlinedTextField(
-                    value = costUsdText,
-                    onValueChange = { costUsdText = it },
-                    label = { Text("سعر التكلفة ($)") },
-                    prefix = { Text("$") },
+                    value = costAmtText,
+                    onValueChange = { costAmtText = it },
+                    label = { Text("سعر التكلفة (${CurrencyCodes.symbol(costCurrency)})") },
+                    prefix = { Text(CurrencyCodes.symbol(costCurrency)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     shape = RoundedCornerShape(18.dp),
@@ -694,7 +772,7 @@ private fun ProductEditDialog(
                         .testTag("product_sell_sdg_input")
                 )
                 Spacer(Modifier.height(2.dp))
-                val isProfit = previewProfitUsd >= 0.0
+                val isProfit = previewProfitSdg >= 0.0
                 val statusFg = if (isProfit) a2.inStockFg else a2.outOfStockFg
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -707,17 +785,17 @@ private fun ProductEditDialog(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            text = "حساب داخلي (سعر صرف ${fmtNum(safeRate)} ج.س) — لا يظهر للعميل",
+                            text = "حساب داخلي (1 ${CurrencyCodes.symbol(costCurrency)} = ${fmtNum(activeCostRate)} ج.س) — لا يظهر للعميل",
                             style = MaterialTheme.typography.labelSmall,
                             color = statusFg.copy(alpha = 0.85f)
                         )
                         Text(
-                            text = "التكلفة: ${com.example.data.fmtUsd(previewCostUsd)} (${fmtNum(previewCostSdg)} ج.س) • البيع: ${com.example.data.fmtUsd(previewSellUsd)}",
+                            text = "التكلفة: ${fmtCurrency(previewCostAmt, costCurrency)} (${fmtNum(previewCostSdg)} ج.س) • البيع: ${fmtCurrency(previewSellInCostCurr, costCurrency)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = statusFg
                         )
                         Text(
-                            text = "${if (isProfit) "ربح القطعة" else "خسارة القطعة"}: ${com.example.data.fmtUsd(previewProfitUsd)} (${fmtNum(previewProfitSdg)} ج.س)",
+                            text = "${if (isProfit) "ربح القطعة" else "خسارة القطعة"}: ${fmtCurrency(previewProfitInCostCurr, costCurrency)} (${fmtNum(previewProfitSdg)} ج.س)",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = statusFg
@@ -762,7 +840,10 @@ private fun ProductEditDialog(
                             qty.toIntOrNull() ?: 0,
                             preservedReorder,
                             previewCostUsd,
-                            previewSellUsd
+                            previewSellUsd,
+                            costCurrency,
+                            previewCostAmt,
+                            if (previewSellSdg > 0.0) previewSellSdg else null
                         )
                     }
                 },

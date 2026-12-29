@@ -98,10 +98,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.CartItem
+import com.example.data.CurrencyCodes
+import com.example.data.DEFAULT_EGP_RATE
 import com.example.data.InvoiceTypes
 import com.example.data.PaymentMethods
 import com.example.data.Product
+import com.example.data.fmtCurrency
 import com.example.data.fmtNum
+import com.example.ui.components.CustomerFormDialog
 import com.example.ui.components.LiveFilledIconButton
 import com.example.ui.components.LiveFilledTonalIconButton
 import com.example.ui.components.LiveFilterChip
@@ -119,6 +123,9 @@ fun NewSaleScreen(
     products: List<Product>,
     customers: List<String>,
     exchangeRate: Double = 2600.0,
+    egpExchangeRate: Double = DEFAULT_EGP_RATE,
+    baseCurrency: String = CurrencyCodes.USD,
+    proformaCurrency: String = CurrencyCodes.SDG,
     invoiceType: String,
     selectedCustomer: String,
     paymentMethod: String,
@@ -127,6 +134,7 @@ fun NewSaleScreen(
     bankakRefText: String = "",
     cart: List<CartItem>,
     onInvoiceTypeChange: (String) -> Unit,
+    onProformaCurrencyChange: (String) -> Unit = {},
     onSelectCustomer: (String) -> Unit,
     onAddCustomer: (String, String) -> Unit,
     onSelectPaymentMethod: (String) -> Unit,
@@ -142,6 +150,8 @@ fun NewSaleScreen(
 ) {
     val a2 = LocalA2Colors.current
     val isProforma = invoiceType == InvoiceTypes.PROFORMA
+    val normBase = CurrencyCodes.normalizeForeign(baseCurrency)
+    val effectiveProformaCurrency = if (proformaCurrency == CurrencyCodes.SDG) CurrencyCodes.SDG else normBase
     var customerExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var onlyInStock by remember { mutableStateOf(false) }
@@ -162,14 +172,20 @@ fun NewSaleScreen(
     }
 
     val safeRate = if (exchangeRate > 0.0) exchangeRate else 1.0
-    val subtotalUsd = cart.sumOf { it.product.effectiveSellUsd(safeRate) * it.qty }
-    val subtotalSdg = subtotalUsd * safeRate
+    val safeEgpRate = if (egpExchangeRate > 0.0) egpExchangeRate else DEFAULT_EGP_RATE
+    val activeBaseRate = CurrencyCodes.rateFor(normBase, safeRate, safeEgpRate)
+    val subtotalSdg = cart.sumOf { it.product.sellInSdg(safeRate) * it.qty }
+    val subtotalUsd = subtotalSdg / safeRate
     val discountSdg = discountText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
     val discountUsd = discountSdg / safeRate
     val netTotalSdg = (subtotalSdg - discountSdg).coerceAtLeast(0.0)
     val netTotalUsd = (subtotalUsd - discountUsd).coerceAtLeast(0.0)
-    val totalCostUsd = cart.sumOf { it.product.effectiveCostUsd * it.qty }
-    val netProfitUsd = netTotalUsd - totalCostUsd
+    val netTotalBase = if (activeBaseRate > 0.0) netTotalSdg / activeBaseRate else 0.0
+    val totalCostSdg = cart.sumOf { it.product.costInSdg(safeRate, safeEgpRate) * it.qty }
+    val totalCostBase = if (activeBaseRate > 0.0) totalCostSdg / activeBaseRate else 0.0
+    val netProfitSdg = netTotalSdg - totalCostSdg
+    val netProfitUsd = netProfitSdg / safeRate
+    val netProfitBase = if (activeBaseRate > 0.0) netProfitSdg / activeBaseRate else 0.0
     val totalPieces = cart.sumOf { it.qty }
     val cartBounce = rememberBounceScale(totalPieces)
     val chevronRotation by animateFloatAsState(
@@ -353,13 +369,28 @@ fun NewSaleScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    PaymentMethods.all.forEach { method ->
+                                    if (isProforma) {
                                         LiveFilterChip(
-                                            selected = paymentMethod == method,
-                                            onClick = { onSelectPaymentMethod(method) },
-                                            label = { Text(method, fontWeight = FontWeight.Medium) },
-                                            modifier = Modifier.testTag("payment_chip_$method")
+                                            selected = effectiveProformaCurrency == CurrencyCodes.SDG,
+                                            onClick = { onProformaCurrencyChange(CurrencyCodes.SDG) },
+                                            label = { Text("جنيه سوداني (ج.س)", fontWeight = FontWeight.Bold) },
+                                            modifier = Modifier.testTag("proforma_currency_SDG")
                                         )
+                                        LiveFilterChip(
+                                            selected = effectiveProformaCurrency == normBase,
+                                            onClick = { onProformaCurrencyChange(normBase) },
+                                            label = { Text(CurrencyCodes.shortLabelAr(normBase), fontWeight = FontWeight.Bold) },
+                                            modifier = Modifier.testTag("proforma_currency_$normBase")
+                                        )
+                                    } else {
+                                        PaymentMethods.all.forEach { method ->
+                                            LiveFilterChip(
+                                                selected = paymentMethod == method,
+                                                onClick = { onSelectPaymentMethod(method) },
+                                                label = { Text(method, fontWeight = FontWeight.Medium) },
+                                                modifier = Modifier.testTag("payment_chip_$method")
+                                            )
+                                        }
                                     }
                                     Spacer(Modifier.weight(1f))
                                     OutlinedTextField(
@@ -379,7 +410,16 @@ fun NewSaleScreen(
                                     )
                                 }
 
-                                if (paymentMethod == PaymentMethods.BANKAK || paymentMethod == PaymentMethods.CREDIT) {
+                                if (isProforma && effectiveProformaCurrency != CurrencyCodes.SDG) {
+                                    Text(
+                                        text = "ستصدر الفاتورة المبدئية بـ ${CurrencyCodes.labelAr(effectiveProformaCurrency)} مع إظهار المعادل للتحويل الفوري اليوم ببنكك (${fmtNum(netTotalSdg)} ج.س).",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+
+                                if (!isProforma && (paymentMethod == PaymentMethods.BANKAK || paymentMethod == PaymentMethods.CREDIT)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -413,11 +453,12 @@ fun NewSaleScreen(
                                     if (paymentMethod == PaymentMethods.CREDIT) {
                                         val paidSdgVal = initialPaidText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
                                         val remSdgVal = (netTotalSdg - paidSdgVal).coerceAtLeast(0.0)
+                                        val remBaseVal = if (activeBaseRate > 0.0) remSdgVal / activeBaseRate else 0.0
                                         Text(
                                             text = if (cart.isNotEmpty()) {
-                                                "المتبقي على العميل: ${fmtNum(remSdgVal)} ج.س (داخلياً: ${com.example.data.fmtUsd(remSdgVal / safeRate)})"
+                                                "المتبقي دين آجل: ${fmtCurrency(remBaseVal, normBase)} (≈ ${fmtNum(remSdgVal)} ج.س بسعر اليوم)"
                                             } else {
-                                                "يُعرض الرصيد للعميل بالجنيه السوداني، ويُحفظ المعادل داخلياً لحساب الشركة."
+                                                "تُحفظ الفواتير الآجلة بـ ${CurrencyCodes.labelAr(normBase)} وتُسوّى بسعر الصرف يوم السداد."
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = a2.lowStockFg,
@@ -784,15 +825,15 @@ fun NewSaleScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "داخلي فقط: تكلفة ${com.example.data.fmtUsd(totalCostUsd)} • بيع ${com.example.data.fmtUsd(netTotalUsd)}",
+                                        text = "داخلي فقط: تكلفة ${fmtCurrency(totalCostBase, normBase)} • بيع ${fmtCurrency(netTotalBase, normBase)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
                                         text = if (isProfit) {
-                                            "ربح +${com.example.data.fmtUsd(kotlin.math.abs(netProfitUsd))}"
+                                            "ربح +${fmtCurrency(kotlin.math.abs(netProfitBase), normBase)}"
                                         } else {
-                                            "خسارة -${com.example.data.fmtUsd(kotlin.math.abs(netProfitUsd))}"
+                                            "خسارة -${fmtCurrency(kotlin.math.abs(netProfitBase), normBase)}"
                                         },
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.ExtraBold,
@@ -861,9 +902,9 @@ fun NewSaleScreen(
                                 Text(
                                     text = if (cart.isNotEmpty()) {
                                         val pLabel = if (isProfit) {
-                                            "ربح +${com.example.data.fmtUsd(kotlin.math.abs(netProfitUsd))}"
+                                            "ربح +${fmtCurrency(kotlin.math.abs(netProfitBase), normBase)}"
                                         } else {
-                                            "خسارة -${com.example.data.fmtUsd(kotlin.math.abs(netProfitUsd))}"
+                                            "خسارة -${fmtCurrency(kotlin.math.abs(netProfitBase), normBase)}"
                                         }
                                         "$totalPieces قطعة • $pLabel"
                                     } else {
@@ -926,72 +967,13 @@ fun NewSaleScreen(
     }
 
     if (showAddCustomerDialog) {
-        var name by remember { mutableStateOf("") }
-        var phone by remember { mutableStateOf("") }
-        val dlgFocus = LocalFocusManager.current
-        val dlgKeyboard = LocalSoftwareKeyboardController.current
-        fun submitDlg() {
-            if (name.isNotBlank()) {
-                onAddCustomer(name.trim(), phone.trim())
-                dlgFocus.clearFocus()
-                dlgKeyboard?.hide()
+        CustomerFormDialog(
+            isEditing = false,
+            existingNames = customers,
+            onDismiss = { showAddCustomerDialog = false },
+            onSave = { name, phone ->
+                onAddCustomer(name, phone)
                 showAddCustomerDialog = false
-            }
-        }
-        AlertDialog(
-            onDismissRequest = {
-                dlgFocus.clearFocus()
-                dlgKeyboard?.hide()
-                showAddCustomerDialog = false
-            },
-            modifier = Modifier.imePadding(),
-            shape = RoundedCornerShape(28.dp),
-            title = { Text("إضافة عميل جديد", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text("اسم الطبيب أو المركز") },
-                        singleLine = true,
-                        shape = CircleShape,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        colors = softFieldColors,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = phone,
-                        onValueChange = { phone = it },
-                        label = { Text("رقم واتساب (اختياري • 09...)") },
-                        singleLine = true,
-                        shape = CircleShape,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Phone,
-                            imeAction = ImeAction.Done
-                        ),
-                        keyboardActions = KeyboardActions(onDone = { submitDlg() }),
-                        colors = softFieldColors,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    shape = CircleShape,
-                    onClick = { submitDlg() }
-                ) { Text("حفظ", fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        dlgFocus.clearFocus()
-                        dlgKeyboard?.hide()
-                        showAddCustomerDialog = false
-                    }
-                ) { Text("إلغاء") }
             }
         )
     }

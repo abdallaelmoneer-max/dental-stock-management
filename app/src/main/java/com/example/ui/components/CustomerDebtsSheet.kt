@@ -126,7 +126,7 @@ fun CustomerDebtsSheet(
             ) {
                 Column {
                     Text(
-                        text = "دفتر الذمم والآجل",
+                        text = "دفتر الديون والآجل",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold
                     )
@@ -157,7 +157,7 @@ fun CustomerDebtsSheet(
                     LiveFilterChip(
                         selected = filter == "DEBTORS",
                         onClick = { filter = "DEBTORS" },
-                        label = { Text("عليهم ذمة (${debts.count { it.hasDebt }})") }
+                        label = { Text("عليهم دين (${debts.count { it.hasDebt }})") }
                     )
                 }
                 item {
@@ -363,33 +363,14 @@ fun CustomerDebtsSheet(
     }
 
     phoneTarget?.let { target ->
-        var phoneText by remember(target.customerName) { mutableStateOf(target.phone) }
-        AlertDialog(
-            onDismissRequest = { phoneTarget = null },
-            shape = RoundedCornerShape(28.dp),
-            title = { Text("رقم واتساب — ${target.customerName}", fontWeight = FontWeight.Bold) },
-            text = {
-                OutlinedTextField(
-                    value = phoneText,
-                    onValueChange = { phoneText = it },
-                    label = { Text("رقم الهاتف (مثال: 0912345678)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onUpdatePhone(target.customerName, phoneText.trim())
-                        phoneTarget = null
-                    },
-                    shape = CircleShape
-                ) { Text("حفظ") }
-            },
-            dismissButton = {
-                TextButton(onClick = { phoneTarget = null }) { Text("إلغاء") }
+        CustomerFormDialog(
+            isEditing = true,
+            initialName = target.customerName,
+            initialPhone = target.phone,
+            onDismiss = { phoneTarget = null },
+            onSave = { _, phone ->
+                onUpdatePhone(target.customerName, phone)
+                phoneTarget = null
             }
         )
     }
@@ -485,7 +466,7 @@ private fun RecordPaymentDialog(
                         color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Text(
-                            text = "سيُخصم من الذمة: ${fmtUsd(equivalentUsd)} (يعادل ${fmtNum(equivalentSdg)} ج.س)",
+                            text = "سيُخصم من الدين: ${fmtUsd(equivalentUsd)} (يعادل ${fmtNum(equivalentSdg)} ج.س)",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,

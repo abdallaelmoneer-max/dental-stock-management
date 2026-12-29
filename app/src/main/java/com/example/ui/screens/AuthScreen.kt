@@ -165,7 +165,7 @@ fun AuthScreen(
                         AuthBenefitRow(
                             icon = Icons.Default.Palette,
                             title = "التسعيرة والآجل بالدولار ($)",
-                            subtitle = "احمِ رأس مالك: عدّل سعر صرف الدولار فيتحدث الجنيه وبنكك والذمم فوراً."
+                            subtitle = "احمِ رأس مالك: عدّل سعر الصرف فيتحدث الجنيه وبنكك والديون فوراً."
                         )
                         AuthBenefitRow(
                             icon = Icons.Default.ReceiptLong,

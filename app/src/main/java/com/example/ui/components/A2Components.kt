@@ -91,13 +91,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.CurrencyCodes
+import com.example.data.DEFAULT_EGP_RATE
 import com.example.data.Invoice
 import com.example.data.InvoiceTypes
 import com.example.data.PaymentMethods
 import com.example.data.Product
+import com.example.data.fmtCurrency
 import com.example.data.fmtNum
 import com.example.data.fmtUsd
 import com.example.ui.theme.BrandDefaults
+import com.example.ui.util.WhatsAppHelper
 import com.example.ui.theme.CompanyLogoCodec
 import com.example.ui.theme.JakartaFontFamily
 import com.example.ui.theme.LocalA2Colors
@@ -816,19 +820,22 @@ object InvoicePrintHelper {
         primaryColorHex: String,
         accentColorHex: String,
         liveRate: Double,
+        egpRate: Double,
         bankakAccountNumber: String,
         bankakAccountName: String
     ): String {
         val isProforma = inv.isProforma
         val isCredit = inv.paymentStatus == PaymentMethods.CREDIT
-        val showUsd = isCredit
+        val currency = inv.effectiveInvoiceCurrency
+        val isForeign = currency != CurrencyCodes.SDG
+        val currencyLabel = CurrencyCodes.symbol(currency)
         val safeCompanyName = companyName.trim().ifBlank { "فاتورة" }
         val brandPrimaryHex = normalizeHexColor(primaryColorHex, BrandDefaults.PRIMARY_HEX)
         // Unified brand color across both Proforma and Final invoices (only title/badge text & Bankak box differ)
         val activeHex = brandPrimaryHex
         val softActiveTint = mixHexWithWhite(activeHex, 0.87f)
-        val effectiveRate = if (liveRate > 0.0) liveRate else inv.exchangeRateSnapshot
-        val currencyLabel = if (showUsd) "$" else "ج.س"
+        val effectiveUsdRate = if (liveRate > 0.0) liveRate else inv.exchangeRateSnapshot
+        val effectiveEgpRate = if (egpRate > 0.0) egpRate else DEFAULT_EGP_RATE
 
         val docSubtitle = if (isProforma) {
             "فاتورة مبدئية / عرض سعر (Proforma Invoice)"
@@ -836,9 +843,9 @@ object InvoicePrintHelper {
             "فاتورة مبيعات (Sales Invoice)"
         }
         val noticeHtml = when {
-            isProforma && isCredit -> """
+            isProforma && isForeign -> """
                 <div style="background:$softActiveTint;border:1.2px solid $activeHex;color:#0B1C2C;padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:12px;">
-                    <b>ملاحظة:</b> هذه فاتورة مبدئية (عرض سعر) بنظام الآجل ومُسعّرة بالدولار وتُسوّى بسعر الصرف يوم السداد، ولم يُخصم من المخزون بعد.
+                    <b>ملاحظة:</b> هذه فاتورة مبدئية (عرض سعر) مُسعّرة بـ ${escapeHtml(CurrencyCodes.labelAr(currency))}، وتُسوّى بسعر الصرف يوم السداد، ولم يُخصم من المخزون بعد.
                 </div>
             """.trimIndent()
             isProforma -> """
@@ -848,7 +855,7 @@ object InvoicePrintHelper {
             """.trimIndent()
             isCredit -> """
                 <div style="background:#FFF4E0;border:1.2px solid #C87B12;color:#0B1C2C;padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:12px;">
-                    <b>تنبيه الآجل:</b> قيمة هذه الفاتورة مسجلة كذمة آجلة بالدولار، وتُسوّى بسعر الصرف يوم السداد.
+                    <b>تنبيه الآجل:</b> قيمة هذه الفاتورة مسجلة كدين آجل بـ ${escapeHtml(CurrencyCodes.labelAr(currency))}، وتُسوّى بسعر الصرف يوم السداد.
                 </div>
             """.trimIndent()
             else -> ""
@@ -863,29 +870,37 @@ object InvoicePrintHelper {
         }
 
         val rowsHtml = inv.lines.mapIndexed { idx, l ->
-            val uUsd = l.resolvedUnitSellUsd(inv.exchangeRateSnapshot)
-            val uText = if (showUsd) fmtUsd(uUsd) else "${fmtNum(uUsd * effectiveRate)} ج.س"
-            val tText = if (showUsd) fmtUsd(uUsd * l.qty) else "${fmtNum(uUsd * l.qty * effectiveRate)} ج.س"
+            val uAmt = inv.lineDisplayAmount(l, effectiveUsdRate, effectiveEgpRate)
+            val tAmt = uAmt * l.qty
+            val uText = fmtCurrency(uAmt, currency)
+            val tText = fmtCurrency(tAmt, currency)
             """
             <tr>
                 <td>${idx + 1}</td>
                 <td dir="ltr">${escapeHtml(l.code)}</td>
                 <td>${escapeHtml(l.name)}</td>
                 <td>${l.qty}</td>
-                <td dir="${if (showUsd) "ltr" else "rtl"}">$uText</td>
-                <td dir="${if (showUsd) "ltr" else "rtl"}">$tText</td>
+                <td dir="${if (currency == CurrencyCodes.USD) "ltr" else "rtl"}">$uText</td>
+                <td dir="${if (currency == CurrencyCodes.USD) "ltr" else "rtl"}">$tText</td>
             </tr>
             """.trimIndent()
         }.joinToString("")
 
         val escapedCompanyName = escapeHtml(safeCompanyName)
-        val creditSummaryHtml = if (isCredit && inv.remainingUsd > 0.01) {
+        val subDisplay = if (isForeign) inv.effectiveSubtotalForeign(effectiveUsdRate, effectiveEgpRate) else inv.effectiveSubtotalUsd * effectiveUsdRate
+        val discDisplay = if (isForeign) inv.effectiveDiscountForeign(effectiveUsdRate, effectiveEgpRate) else inv.effectiveDiscountUsd * effectiveUsdRate
+        val netDisplay = if (isForeign) inv.effectiveNetTotalForeign(effectiveUsdRate, effectiveEgpRate) else inv.liveTotalSdg(effectiveUsdRate, effectiveEgpRate)
+        val remForeign = inv.effectiveRemainingForeign(effectiveUsdRate, effectiveEgpRate)
+        val paidForeign = (netDisplay - remForeign).coerceAtLeast(0.0)
+        val valDir = if (currency == CurrencyCodes.USD) "ltr" else "rtl"
+
+        val creditSummaryHtml = if (!isProforma && isCredit && remForeign > 0.01) {
             """
-            <tr><td>المدفوع مقدماً ($)</td><td dir="ltr">${fmtUsd(inv.paidAmountUsd)}</td></tr>
-            <tr><td><b>المتبقي آجل ($)</b></td><td dir="ltr"><b>${fmtUsd(inv.remainingUsd)}</b></td></tr>
+            <tr><td>المدفوع مقدماً ($currencyLabel)</td><td dir="$valDir">${fmtCurrency(paidForeign, currency)}</td></tr>
+            <tr><td><b>المتبقي دين آجل ($currencyLabel)</b></td><td dir="$valDir"><b>${fmtCurrency(remForeign, currency)}</b></td></tr>
             """.trimIndent()
         } else ""
-        val bankakRefHtml = if (inv.bankakRef.isNotBlank()) {
+        val bankakRefHtml = if (!isProforma && inv.bankakRef.isNotBlank()) {
             """<p style="margin:6px 0 0 0;"><b>رقم عملية بنكك:</b> ${escapeHtml(inv.bankakRef)}</p>"""
         } else ""
 
@@ -893,7 +908,7 @@ object InvoicePrintHelper {
         // Once converted to FINAL, it is completely removed from print & shared PDFs.
         val cleanBankakNo = bankakAccountNumber.trim()
         val cleanBankakName = bankakAccountName.trim()
-        val sdgTransferEq = inv.liveTotalSdg(effectiveRate)
+        val sdgTransferEq = inv.liveTotalSdg(effectiveUsdRate, effectiveEgpRate)
         val proformaBankakBoxHtml = if (isProforma && (cleanBankakNo.isNotBlank() || cleanBankakName.isNotBlank())) {
             val numberRow = if (cleanBankakNo.isNotBlank()) {
                 """<div style="font-size:18px;font-weight:900;color:$activeHex;letter-spacing:1px;direction:ltr;display:inline-block;background:#ffffff;border:1.4px solid $activeHex;padding:5px 14px;border-radius:8px;margin-top:4px;">${escapeHtml(cleanBankakNo)}</div>"""
@@ -906,11 +921,17 @@ object InvoicePrintHelper {
                 <div style="font-size:13px;font-weight:800;color:$activeHex;margin-bottom:4px;">بيانات السداد عبر بنكك (للتحويل الفوري بالجنيه السوداني)</div>
                 $numberRow
                 $holderRow
-                ${if (showUsd) """<p style="margin:7px 0 0 0;font-size:12px;color:#0B1C2C;"><b>المبلغ المعادل للتحويل اليوم:</b> ${fmtNum(sdgTransferEq)} ج.س</p>""" else ""}
+                ${if (isForeign) """<p style="margin:7px 0 0 0;font-size:12px;color:#0B1C2C;"><b>المبلغ المعادل للتحويل اليوم:</b> ${fmtNum(sdgTransferEq)} ج.س</p>""" else ""}
                 <p style="margin:6px 0 0 0;font-size:11px;color:#526577;">يرجى إرسال إشعار التحويل لتأكيد الطلب وإصدار الفاتورة النهائية.</p>
             </div>
             """.trimIndent()
         } else ""
+
+        val metaSecondRow = if (isProforma) {
+            """<p style="margin:0;"><b>عملة العرض:</b> ${escapeHtml(CurrencyCodes.labelAr(currency))}</p>"""
+        } else {
+            """<p style="margin:0;"><b>طريقة الدفع:</b> ${escapeHtml(inv.paymentStatus)}</p>"""
+        }
 
         return """
             <html dir="rtl" lang="ar">
@@ -955,7 +976,7 @@ object InvoicePrintHelper {
                     </div>
                     <div>
                         <p style="margin:0 0 6px 0;"><b>التاريخ:</b> ${escapeHtml(inv.date)}</p>
-                        <p style="margin:0;"><b>طريقة الدفع:</b> ${escapeHtml(inv.paymentStatus)}</p>
+                        $metaSecondRow
                     </div>
                 </div>
                 <table>
@@ -963,9 +984,9 @@ object InvoicePrintHelper {
                     $rowsHtml
                 </table>
                 <table class="totals">
-                    <tr><td>الإجمالي قبل الخصم ($currencyLabel)</td><td dir="${if (showUsd) "ltr" else "rtl"}">${if (showUsd) fmtUsd(inv.effectiveSubtotalUsd) else "${fmtNum(inv.effectiveSubtotalUsd * effectiveRate)} ج.س"}</td></tr>
-                    <tr><td>الخصم ($currencyLabel)</td><td dir="${if (showUsd) "ltr" else "rtl"}">${if (showUsd) fmtUsd(inv.effectiveDiscountUsd) else "${fmtNum(inv.effectiveDiscountUsd * effectiveRate)} ج.س"}</td></tr>
-                    <tr class="net"><td>${if (isProforma) "الإجمالي التقديري الصافي ($currencyLabel)" else "الصافي النهائي ($currencyLabel)"}</td><td dir="${if (showUsd) "ltr" else "rtl"}">${if (showUsd) fmtUsd(inv.effectiveNetTotalUsd) else "${fmtNum(inv.liveTotalSdg(effectiveRate))} ج.س"}</td></tr>
+                    <tr><td>الإجمالي قبل الخصم ($currencyLabel)</td><td dir="$valDir">${fmtCurrency(subDisplay, currency)}</td></tr>
+                    <tr><td>الخصم ($currencyLabel)</td><td dir="$valDir">${fmtCurrency(discDisplay, currency)}</td></tr>
+                    <tr class="net"><td>${if (isProforma) "الإجمالي التقديري الصافي ($currencyLabel)" else "الصافي النهائي ($currencyLabel)"}</td><td dir="$valDir">${fmtCurrency(netDisplay, currency)}</td></tr>
                     $creditSummaryHtml
                 </table>
                 $proformaBankakBoxHtml
@@ -988,7 +1009,8 @@ object InvoicePrintHelper {
         accentColorHex: String = BrandDefaults.ACCENT_HEX,
         liveRate: Double = inv.exchangeRateSnapshot,
         bankakAccountNumber: String = "",
-        bankakAccountName: String = ""
+        bankakAccountName: String = "",
+        egpRate: Double = DEFAULT_EGP_RATE
     ) {
         val safeCompanyName = companyName.trim().ifBlank { "فاتورة" }
         val html = buildInvoiceHtml(
@@ -998,6 +1020,7 @@ object InvoicePrintHelper {
             primaryColorHex = primaryColorHex,
             accentColorHex = accentColorHex,
             liveRate = liveRate,
+            egpRate = egpRate,
             bankakAccountNumber = bankakAccountNumber,
             bankakAccountName = bankakAccountName
         )
@@ -1036,6 +1059,7 @@ object InvoicePrintHelper {
         bankakAccountNumber: String = "",
         bankakAccountName: String = "",
         customerPhone: String = "",
+        egpRate: Double = DEFAULT_EGP_RATE,
         onComplete: () -> Unit = {},
         onError: (String) -> Unit = {}
     ) {
@@ -1053,6 +1077,7 @@ object InvoicePrintHelper {
                     primaryColorHex = primaryColorHex,
                     accentColorHex = accentColorHex,
                     liveRate = liveRate,
+                    egpRate = egpRate,
                     bankakAccountNumber = bankakAccountNumber,
                     bankakAccountName = bankakAccountName
                 )
@@ -1084,10 +1109,9 @@ object InvoicePrintHelper {
                             putExtra(Intent.EXTRA_TEXT, caption)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                        val digitsPhone = customerPhone.filter { it.isDigit() }
-                        if (digitsPhone.isNotBlank()) {
-                            val normalized = if (digitsPhone.startsWith("0")) "249${digitsPhone.drop(1)}" else digitsPhone
-                            baseIntent.putExtra("jid", "$normalized@s.whatsapp.net")
+                        val normalizedPhone = WhatsAppHelper.sanitizePhoneForWhatsApp(customerPhone)
+                        if (normalizedPhone.isNotBlank()) {
+                            baseIntent.putExtra("jid", "$normalizedPhone@s.whatsapp.net")
                         }
 
                         val pm = context.packageManager
@@ -1131,6 +1155,7 @@ object InvoicePrintHelper {
         primaryColorHex: String,
         accentColorHex: String,
         liveRate: Double,
+        egpRate: Double,
         bankakAccountNumber: String,
         bankakAccountName: String
     ): File {
@@ -1141,8 +1166,9 @@ object InvoicePrintHelper {
 
         val isProforma = inv.isProforma
         val isCredit = inv.paymentStatus == PaymentMethods.CREDIT
-        val showUsd = isCredit
-        val currencyLabel = if (showUsd) "$" else "ج.س"
+        val currency = inv.effectiveInvoiceCurrency
+        val isForeign = currency != CurrencyCodes.SDG
+        val currencyLabel = CurrencyCodes.symbol(currency)
         val brandPrimary = parseColorSafe(primaryColorHex, BrandDefaults.PRIMARY_HEX)
         // Unified brand color across both Proforma and Final invoices
         val activeColor = brandPrimary
@@ -1152,7 +1178,8 @@ object InvoicePrintHelper {
         val borderColor = AndroidColor.rgb(202, 216, 228)
         val metaBg = AndroidColor.rgb(245, 247, 250)
         val altRowBg = AndroidColor.rgb(248, 250, 252)
-        val effectiveRate = if (liveRate > 0.0) liveRate else inv.exchangeRateSnapshot
+        val effectiveUsdRate = if (liveRate > 0.0) liveRate else inv.exchangeRateSnapshot
+        val effectiveEgpRate = if (egpRate > 0.0) egpRate else DEFAULT_EGP_RATE
 
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -1326,8 +1353,8 @@ object InvoicePrintHelper {
             // Optional Proforma / Credit notice
             if (isProforma) {
                 val notePaint = makeTextPaint(8.8f, inkColor, bold = false)
-                val noteText = if (isCredit) {
-                    "ملاحظة: هذه فاتورة مبدئية (عرض سعر) بنظام الآجل ومُسعّرة بالدولار وتُسوّى بسعر الصرف يوم السداد، ولم يُخصم من المخزون بعد."
+                val noteText = if (isForeign) {
+                    "ملاحظة: هذه فاتورة مبدئية (عرض سعر) مُسعّرة بـ ${CurrencyCodes.labelAr(currency)} وتُسوّى بسعر الصرف يوم السداد، ولم يُخصم من المخزون بعد."
                 } else {
                     "ملاحظة: هذه فاتورة مبدئية (عرض سعر) للعلم والتسعير فقط ولم يُخصم من المخزون بعد. يرجى التحويل لتأكيد الطلب وإصدار الفاتورة النهائية."
                 }
@@ -1342,7 +1369,7 @@ object InvoicePrintHelper {
                 y += boxH + 10f
             } else if (isCredit) {
                 val notePaint = makeTextPaint(8.8f, inkColor, bold = false)
-                val noteText = "تنبيه الآجل: قيمة هذه الفاتورة مسجلة كذمة آجلة بالدولار، وتُسوّى بسعر الصرف يوم السداد."
+                val noteText = "تنبيه الآجل: قيمة هذه الفاتورة مسجلة كدين آجل بـ ${CurrencyCodes.labelAr(currency)}، وتُسوّى بسعر الصرف يوم السداد."
                 val noteLayout = buildLayout(noteText, notePaint, contentW - 22f)
                 val boxH = noteLayout.height + 14f
                 fillPaint.color = AndroidColor.rgb(255, 244, 224)
@@ -1361,11 +1388,12 @@ object InvoicePrintHelper {
             val rightMeta = buildString {
                 append("رقم الفاتورة: ${inv.invoiceNo}\n")
                 append("اسم العميل: ${inv.customerName}")
-                if (inv.bankakRef.isNotBlank()) append("\nرقم عملية بنكك: ${inv.bankakRef}")
+                if (!isProforma && inv.bankakRef.isNotBlank()) append("\nرقم عملية بنكك: ${inv.bankakRef}")
             }
             val leftMeta = buildString {
                 append("التاريخ: ${inv.date}\n")
-                append("طريقة الدفع: ${inv.paymentStatus}")
+                if (isProforma) append("عملة العرض: ${CurrencyCodes.labelAr(currency)}")
+                else append("طريقة الدفع: ${inv.paymentStatus}")
             }
             val rightMetaLayout = buildLayout(rightMeta, metaPaint, halfW)
             val leftMetaLayout = buildLayout(leftMeta, metaPaint, halfW)
@@ -1397,9 +1425,9 @@ object InvoicePrintHelper {
             val cellPaint = makeTextPaint(8.8f, inkColor)
             val cellBoldPaint = makeTextPaint(8.8f, inkColor, bold = true)
             inv.lines.forEachIndexed { idx, line ->
-                val uUsd = line.resolvedUnitSellUsd(inv.exchangeRateSnapshot)
-                val unitText = if (showUsd) fmtUsd(uUsd) else fmtNum(uUsd * effectiveRate)
-                val totText = if (showUsd) fmtUsd(uUsd * line.qty) else fmtNum(uUsd * line.qty * effectiveRate)
+                val uAmt = inv.lineDisplayAmount(line, effectiveUsdRate, effectiveEgpRate)
+                val unitText = fmtCurrency(uAmt, currency)
+                val totText = fmtCurrency(uAmt * line.qty, currency)
                 val idxL = buildLayout("${idx + 1}", cellPaint, colWIndex - 4f, Layout.Alignment.ALIGN_CENTER, rtl = false)
                 val codeL = buildLayout(line.code, cellPaint, colWCode - 6f, Layout.Alignment.ALIGN_CENTER, rtl = false)
                 val nameL = buildLayout(line.name, cellBoldPaint, colWName - 10f, Layout.Alignment.ALIGN_NORMAL)
@@ -1439,18 +1467,23 @@ object InvoicePrintHelper {
             val lblColW = totalsW - valColW
             val tX = margin
             val totRows = mutableListOf<Triple<String, String, Boolean>>()
-            if (showUsd) {
-                totRows += Triple("الإجمالي قبل الخصم ($)", fmtUsd(inv.effectiveSubtotalUsd), false)
-                totRows += Triple("الخصم ($)", fmtUsd(inv.effectiveDiscountUsd), false)
-                totRows += Triple(if (isProforma) "الإجمالي التقديري الصافي ($)" else "الصافي النهائي ($)", fmtUsd(inv.effectiveNetTotalUsd), true)
-                if (isCredit && inv.remainingUsd > 0.01) {
-                    totRows += Triple("المدفوع مقدماً ($)", fmtUsd(inv.paidAmountUsd), false)
-                    totRows += Triple("المتبقي آجل ($)", fmtUsd(inv.remainingUsd), false)
+            if (isForeign) {
+                val subF = inv.effectiveSubtotalForeign(effectiveUsdRate, effectiveEgpRate)
+                val discF = inv.effectiveDiscountForeign(effectiveUsdRate, effectiveEgpRate)
+                val netF = inv.effectiveNetTotalForeign(effectiveUsdRate, effectiveEgpRate)
+                totRows += Triple("الإجمالي قبل الخصم ($currencyLabel)", fmtCurrency(subF, currency), false)
+                totRows += Triple("الخصم ($currencyLabel)", fmtCurrency(discF, currency), false)
+                totRows += Triple(if (isProforma) "الإجمالي التقديري الصافي ($currencyLabel)" else "الصافي النهائي ($currencyLabel)", fmtCurrency(netF, currency), true)
+                val remF = inv.effectiveRemainingForeign(effectiveUsdRate, effectiveEgpRate)
+                if (!isProforma && isCredit && remF > 0.01) {
+                    val paidF = (netF - remF).coerceAtLeast(0.0)
+                    totRows += Triple("المدفوع مقدماً ($currencyLabel)", fmtCurrency(paidF, currency), false)
+                    totRows += Triple("المتبقي دين آجل ($currencyLabel)", fmtCurrency(remF, currency), false)
                 }
             } else {
-                totRows += Triple("الإجمالي قبل الخصم (ج.س)", "${fmtNum(inv.effectiveSubtotalUsd * effectiveRate)} ج.س", false)
-                totRows += Triple("الخصم (ج.س)", "${fmtNum(inv.effectiveDiscountUsd * effectiveRate)} ج.س", false)
-                totRows += Triple("الصافي النهائي (ج.س)", "${fmtNum(inv.liveTotalSdg(effectiveRate))} ج.س", true)
+                totRows += Triple("الإجمالي قبل الخصم (ج.س)", "${fmtNum(inv.effectiveSubtotalUsd * effectiveUsdRate)} ج.س", false)
+                totRows += Triple("الخصم (ج.س)", "${fmtNum(inv.effectiveDiscountUsd * effectiveUsdRate)} ج.س", false)
+                totRows += Triple(if (isProforma) "الإجمالي التقديري الصافي (ج.س)" else "الصافي النهائي (ج.س)", "${fmtNum(inv.liveTotalSdg(effectiveUsdRate, effectiveEgpRate))} ج.س", true)
             }
             val estTotalsH = totRows.size * 26f
             if (y + estTotalsH > pageH - margin - 60f) startNewPage()
@@ -1485,7 +1518,7 @@ object InvoicePrintHelper {
                 val bTitleL = buildLayout("بيانات السداد عبر بنكك (للتحويل الفوري بالجنيه السوداني)", bTitleP, contentW - 28f)
                 val bNumL = if (cleanBankakNo.isNotBlank()) buildLayout(cleanBankakNo, bNumP, 220f, Layout.Alignment.ALIGN_CENTER, rtl = false) else null
                 val bHolderL = if (cleanBankakName.isNotBlank()) buildLayout("باسم: $cleanBankakName", bSubP, contentW - 28f) else null
-                val bEqL = if (showUsd) buildLayout("المبلغ المعادل للتحويل اليوم: ${fmtNum(inv.liveTotalSdg(effectiveRate))} ج.س", bSubP, contentW - 28f) else null
+                val bEqL = if (isForeign) buildLayout("المبلغ المعادل للتحويل اليوم: ${fmtNum(inv.liveTotalSdg(effectiveUsdRate, effectiveEgpRate))} ج.س", bSubP, contentW - 28f) else null
                 val bHintL = buildLayout("يرجى إرسال إشعار التحويل لتأكيد الطلب وإصدار الفاتورة النهائية.", bHintP, contentW - 28f)
 
                 val boxH = 14f + bTitleL.height +
@@ -1570,12 +1603,14 @@ object InvoicePrintHelper {
         context: Context,
         inv: Invoice,
         companyName: String = "",
-        liveRate: Double = inv.exchangeRateSnapshot
+        liveRate: Double = inv.exchangeRateSnapshot,
+        egpRate: Double = DEFAULT_EGP_RATE
     ) {
-        val text = com.example.ui.util.WhatsAppHelper.buildInvoiceMessage(
+        val text = WhatsAppHelper.buildInvoiceMessage(
             inv = inv,
             companyName = companyName,
-            liveRate = liveRate
+            liveRate = liveRate,
+            egpRate = egpRate
         )
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"

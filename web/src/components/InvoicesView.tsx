@@ -19,11 +19,22 @@ import {
   shareTextSmart,
 } from "../lib/shareInvoice";
 import {
+  CurrencyCodes,
+  DEFAULT_EGP_RATE,
+  DEFAULT_USD_RATE,
+  fmtCurrency,
   fmtNum,
-  fmtUsd,
+  getInvoiceForeignDiscount,
+  getInvoiceForeignRemaining,
+  getInvoiceForeignSubtotal,
+  getInvoiceForeignTotal,
+  getInvoiceLineDisplayAmount,
+  getInvoiceLiveSdg,
   InvoiceFilters,
   PaymentMethods,
+  type AnyCurrency,
   type CompanyMember,
+  type ForeignCurrency,
   type Invoice,
 } from "../types/models";
 import {
@@ -41,6 +52,9 @@ export function InvoicesView({
   bankakAccountNumber = "",
   bankakAccountName = "",
   exchangeRate,
+  egpRate,
+  baseCurrency,
+  customerPhoneLookup,
   invoices,
   archivedInvoices,
   members,
@@ -52,6 +66,7 @@ export function InvoicesView({
   onSelectInvoice,
   onOpenDebts,
   onUpdatePaymentStatus,
+  onUpdateInvoiceCurrency,
   onConvertProforma,
   onEditInCart,
   onSoftDelete,
@@ -67,6 +82,9 @@ export function InvoicesView({
   bankakAccountNumber?: string;
   bankakAccountName?: string;
   exchangeRate: number;
+  egpRate: number;
+  baseCurrency: ForeignCurrency;
+  customerPhoneLookup: (customerName: string) => string;
   invoices: Invoice[];
   archivedInvoices: Invoice[];
   members: CompanyMember[];
@@ -78,6 +96,7 @@ export function InvoicesView({
   onSelectInvoice: (no: string) => void;
   onOpenDebts: () => void;
   onUpdatePaymentStatus: (inv: Invoice, status: string) => void;
+  onUpdateInvoiceCurrency: (inv: Invoice, currency: AnyCurrency) => void;
   onConvertProforma: (inv: Invoice, payment: string, bankakRef?: string) => void;
   onEditInCart: (inv: Invoice) => void;
   onSoftDelete: (inv: Invoice) => void;
@@ -128,8 +147,19 @@ export function InvoicesView({
   const selected =
     filtered.find((i) => i.invoiceNo === activeInvoiceNo) ?? filtered[0] ?? null;
 
+  const safeUsdRate = exchangeRate > 0 ? exchangeRate : DEFAULT_USD_RATE;
+  const safeEgpRate = egpRate > 0 ? egpRate : DEFAULT_EGP_RATE;
+
+  const formatInvAmount = (inv: Invoice): string => {
+    const curr = inv.invoiceCurrency;
+    if (curr === "SDG") {
+      return `${fmtNum(getInvoiceLiveSdg(inv, safeUsdRate, safeEgpRate))} ج.س`;
+    }
+    return fmtCurrency(getInvoiceForeignTotal(inv, safeUsdRate, safeEgpRate), curr);
+  };
+
   const handleShare = async (inv: Invoice) => {
-    const text = buildInvoiceShareText(inv, brandName, exchangeRate);
+    const text = buildInvoiceShareText(inv, brandName, safeUsdRate, safeEgpRate);
     const result = await shareTextSmart(`${brandName} — ${inv.invoiceNo}`, text);
     if (result === "copied") {
       onToast("تم نسخ نص الفاتورة للمشاركة", "success");
@@ -140,13 +170,16 @@ export function InvoicesView({
     if (isGeneratingPdf) return;
     setIsGeneratingPdf(true);
     try {
+      const resolvedPhone = inv.customerPhone || customerPhoneLookup(inv.customerName);
       const outcome = await shareInvoicePdfToWhatsApp({
         inv,
         companyName: brandName,
         logoDataUrl,
         primaryColorHex,
         accentColorHex,
-        liveRate: exchangeRate,
+        liveRate: safeUsdRate,
+        egpRate: safeEgpRate,
+        customerPhone: resolvedPhone,
         bankakAccountNumber,
         bankakAccountName,
       });
@@ -275,17 +308,11 @@ export function InvoicesView({
                 color: "var(--text-primary)",
               }}
             >
-              {filtered.map((inv) => {
-                const invShowUsd = inv.paymentStatus === PaymentMethods.CREDIT;
-                const invAmtLabel = invShowUsd
-                  ? fmtUsd(inv.netTotalUsd)
-                  : `${fmtNum(inv.netTotalUsd * (exchangeRate > 0 ? exchangeRate : inv.exchangeRateSnapshot))} ج.س`;
-                return (
+              {filtered.map((inv) => (
                 <option key={inv.docId} value={inv.invoiceNo}>
-                  {inv.invoiceNo} • {inv.customerName} ({invAmtLabel})
+                  {inv.invoiceNo} • {inv.customerName} ({formatInvAmount(inv)})
                 </option>
-                );
-              })}
+              ))}
             </select>
 
             <div className="hidden max-h-[70vh] flex-col gap-2 overflow-y-auto pl-1 lg:flex">
@@ -322,12 +349,12 @@ export function InvoicesView({
                     </p>
                     <div className="flex items-center justify-between text-xs font-bold">
                       <span style={{ color: "var(--primary)" }}>
-                        {inv.paymentStatus === PaymentMethods.CREDIT
-                          ? fmtUsd(inv.netTotalUsd)
-                          : `${fmtNum(inv.netTotalUsd * (exchangeRate > 0 ? exchangeRate : inv.exchangeRateSnapshot))} ج.س`}
+                        {formatInvAmount(inv)}
                       </span>
                       <span style={{ color: "var(--text-secondary)" }}>
-                        {inv.isProforma ? "مبدئية" : inv.paymentStatus}
+                        {inv.isProforma
+                          ? `مبدئية (${CurrencyCodes.shortLabelAr(inv.invoiceCurrency)})`
+                          : inv.paymentStatus}
                       </span>
                     </div>
                   </button>
@@ -405,11 +432,18 @@ export function InvoicesView({
                     العميل: {selected.customerName}
                   </p>
                   <p className="text-xs font-semibold sm:text-left">
-                    {selected.isProforma ? "الدفع المقترح:" : "حالة الدفع:"}{" "}
-                    <strong>{selected.paymentStatus}</strong>
+                    {selected.isProforma ? "عملة العرض:" : "حالة الدفع:"}{" "}
+                    <strong>
+                      {selected.isProforma
+                        ? CurrencyCodes.labelAr(selected.invoiceCurrency)
+                        : selected.paymentStatus}
+                    </strong>
                   </p>
-                  {selected.bankakRef && (
-                    <p className="font-latin text-xs font-bold sm:col-span-2" style={{ color: "var(--primary)" }}>
+                  {!selected.isProforma && selected.bankakRef && (
+                    <p
+                      className="font-latin text-xs font-bold sm:col-span-2"
+                      style={{ color: "var(--primary)" }}
+                    >
                       رقم عملية بنكك: {selected.bankakRef}
                     </p>
                   )}
@@ -421,32 +455,70 @@ export function InvoicesView({
                       أُصدرت بواسطة: {selected.createdByName}
                     </p>
                   )}
-                  <div className="no-print flex flex-wrap gap-1.5 pt-1 sm:col-span-2">
-                    {PaymentMethods.all.map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => {
-                          if (selected.paymentStatus !== m) {
-                            onUpdatePaymentStatus(selected, m);
-                          }
-                        }}
-                        className="min-h-[38px] rounded-full border px-3.5 text-xs font-bold cursor-pointer"
-                        style={{
-                          background:
-                            selected.paymentStatus === m
-                              ? "var(--primary-container)"
-                              : "var(--bg-card)",
-                          borderColor:
-                            selected.paymentStatus === m
-                              ? "var(--primary)"
-                              : "var(--border-subtle)",
-                        }}
-                      >
-                        {m}
-                      </button>
-                    ))}
-                  </div>
+                  {selected.isProforma ? (
+                    <div className="no-print flex flex-wrap gap-1.5 pt-1 sm:col-span-2">
+                      {(
+                        [
+                          "SDG",
+                          selected.invoiceCurrency === "EGP"
+                            ? "EGP"
+                            : selected.invoiceCurrency === "USD"
+                              ? "USD"
+                              : baseCurrency,
+                        ] as const
+                      ).map((code) => (
+                        <button
+                          key={code}
+                          type="button"
+                          onClick={() => {
+                            if (selected.invoiceCurrency !== code) {
+                              onUpdateInvoiceCurrency(selected, code);
+                            }
+                          }}
+                          className="min-h-[38px] rounded-full border px-3.5 text-xs font-bold cursor-pointer"
+                          style={{
+                            background:
+                              selected.invoiceCurrency === code
+                                ? "var(--primary-container)"
+                                : "var(--bg-card)",
+                            borderColor:
+                              selected.invoiceCurrency === code
+                                ? "var(--primary)"
+                                : "var(--border-subtle)",
+                          }}
+                        >
+                          {CurrencyCodes.labelAr(code)}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="no-print flex flex-wrap gap-1.5 pt-1 sm:col-span-2">
+                      {PaymentMethods.all.map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => {
+                            if (selected.paymentStatus !== m) {
+                              onUpdatePaymentStatus(selected, m);
+                            }
+                          }}
+                          className="min-h-[38px] rounded-full border px-3.5 text-xs font-bold cursor-pointer"
+                          style={{
+                            background:
+                              selected.paymentStatus === m
+                                ? "var(--primary-container)"
+                                : "var(--bg-card)",
+                            borderColor:
+                              selected.paymentStatus === m
+                                ? "var(--primary)"
+                                : "var(--border-subtle)",
+                          }}
+                        >
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {selected.isFinal &&
@@ -461,9 +533,17 @@ export function InvoicesView({
                     >
                       <span>
                         الرصيد الآجل:{" "}
-                        <strong>{fmtUsd(selected.remainingUsd)}</strong>{" "}
+                        <strong>
+                          {fmtCurrency(
+                            getInvoiceForeignRemaining(selected, safeUsdRate, safeEgpRate),
+                            selected.invoiceCurrency === "SDG"
+                              ? selected.referenceCurrency
+                              : selected.invoiceCurrency
+                          )}
+                        </strong>{" "}
                         <span className="opacity-80">
-                          (المعادل اليوم: {fmtNum(selected.remainingUsd * (exchangeRate > 0 ? exchangeRate : selected.exchangeRateSnapshot))} ج.س)
+                          (المعادل اليوم:{" "}
+                          {fmtNum(getInvoiceLiveSdg(selected, safeUsdRate, safeEgpRate))} ج.س)
                         </span>
                       </span>
                       <button
@@ -472,15 +552,15 @@ export function InvoicesView({
                         className="flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-extrabold text-[#B26300] cursor-pointer"
                       >
                         <Wallet className="h-3.5 w-3.5" />
-                        <span>دفتر الذمم</span>
+                        <span>دفتر الديون</span>
                       </button>
                     </div>
                   )}
 
                 {(() => {
-                  const rowRate = exchangeRate > 0 ? exchangeRate : selected.exchangeRateSnapshot;
-                  const showUsd = selected.paymentStatus === PaymentMethods.CREDIT;
-                  const curLabel = showUsd ? "$" : "ج.س";
+                  const currency = selected.invoiceCurrency;
+                  const curLabel = CurrencyCodes.symbol(currency);
+                  const dirClass = currency === "USD" ? "font-latin" : "";
                   return (
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-sm">
@@ -499,34 +579,38 @@ export function InvoicesView({
                       </tr>
                     </thead>
                     <tbody>
-                      {selected.lines.map((l, idx) => (
-                        <tr
-                          key={`${l.code}-${idx}`}
-                          className="border-b"
-                          style={{ borderColor: "var(--border-subtle)" }}
-                        >
-                          <td className="py-2.5 pl-2">
-                            <p className="font-bold">
-                              {idx + 1}. {l.name}
-                            </p>
-                            <p
-                              className="font-latin text-[11px]"
-                              style={{ color: "var(--text-secondary)" }}
-                            >
-                              {l.code}
-                            </p>
-                          </td>
-                          <td className="py-2.5 text-center font-bold">
-                            {l.qty}
-                          </td>
-                          <td className={`py-2.5 text-center ${showUsd ? "font-latin" : ""}`}>
-                            {showUsd ? fmtUsd(l.unitSellUsd) : `${fmtNum(l.unitSellUsd * rowRate)} ج.س`}
-                          </td>
-                          <td className={`py-2.5 text-left font-extrabold ${showUsd ? "font-latin" : ""}`}>
-                            {showUsd ? fmtUsd(l.lineTotalUsd) : `${fmtNum(l.lineTotalUsd * rowRate)} ج.س`}
-                          </td>
-                        </tr>
-                      ))}
+                      {selected.lines.map((l, idx) => {
+                        const lineAmt = getInvoiceLineDisplayAmount(selected, l, safeUsdRate, safeEgpRate);
+                        const unitAmt = l.qty > 0 ? lineAmt / l.qty : 0;
+                        return (
+                          <tr
+                            key={`${l.code}-${idx}`}
+                            className="border-b"
+                            style={{ borderColor: "var(--border-subtle)" }}
+                          >
+                            <td className="py-2.5 pl-2">
+                              <p className="font-bold">
+                                {idx + 1}. {l.name}
+                              </p>
+                              <p
+                                className="font-latin text-[11px]"
+                                style={{ color: "var(--text-secondary)" }}
+                              >
+                                {l.code}
+                              </p>
+                            </td>
+                            <td className="py-2.5 text-center font-bold">
+                              {l.qty}
+                            </td>
+                            <td className={`py-2.5 text-center ${dirClass}`}>
+                              {fmtCurrency(unitAmt, currency)}
+                            </td>
+                            <td className={`py-2.5 text-left font-extrabold ${dirClass}`}>
+                              {fmtCurrency(lineAmt, currency)}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -534,9 +618,33 @@ export function InvoicesView({
                 })()}
 
                 {(() => {
-                  const rowRate = exchangeRate > 0 ? exchangeRate : selected.exchangeRateSnapshot;
-                  const showUsd = selected.paymentStatus === PaymentMethods.CREDIT;
+                  const currency = selected.invoiceCurrency;
+                  const isForeign = currency !== "SDG";
+                  const dirClass = currency === "USD" ? "font-latin" : "";
+                  const subDisplay = isForeign
+                    ? getInvoiceForeignSubtotal(selected, safeUsdRate, safeEgpRate)
+                    : selected.subtotalSdg > 0
+                      ? selected.subtotalSdg
+                      : selected.subtotalUsd * safeUsdRate;
+                  const discDisplay = isForeign
+                    ? getInvoiceForeignDiscount(selected, safeUsdRate, safeEgpRate)
+                    : selected.discountSdg > 0
+                      ? selected.discountSdg
+                      : selected.discountUsd * safeUsdRate;
+                  const netDisplay = isForeign
+                    ? getInvoiceForeignTotal(selected, safeUsdRate, safeEgpRate)
+                    : getInvoiceLiveSdg(selected, safeUsdRate, safeEgpRate);
+                  const liveSdg = getInvoiceLiveSdg(selected, safeUsdRate, safeEgpRate);
                   const isProfit = selected.netProfitUsd >= 0;
+                  const internalCurr = selected.referenceCurrency || baseCurrency;
+                  const internalRate = CurrencyCodes.rateFor(internalCurr, safeUsdRate, safeEgpRate);
+                  const internalTotal = internalRate > 0 ? liveSdg / internalRate : selected.netTotalUsd;
+                  const internalProfit =
+                    internalCurr === "EGP"
+                      ? safeEgpRate > 0
+                        ? (selected.netProfitSdg || selected.netProfitUsd * safeUsdRate) / safeEgpRate
+                        : 0
+                      : selected.netProfitUsd;
                   return (
                   <div className="flex flex-col gap-2">
                     <div className="flex justify-between text-sm">
@@ -546,8 +654,8 @@ export function InvoicesView({
                       >
                         الإجمالي قبل الخصم
                       </span>
-                      <span className={`font-bold ${showUsd ? "font-latin" : ""}`}>
-                        {showUsd ? fmtUsd(selected.subtotalUsd) : `${fmtNum(selected.subtotalUsd * rowRate)} ج.س`}
+                      <span className={`font-bold ${dirClass}`}>
+                        {fmtCurrency(subDisplay, currency)}
                       </span>
                     </div>
                     <div className="flex justify-between text-sm">
@@ -557,8 +665,8 @@ export function InvoicesView({
                       >
                         الخصم
                       </span>
-                      <span className={`font-bold ${showUsd ? "font-latin" : ""}`}>
-                        {showUsd ? fmtUsd(selected.discountUsd) : `${fmtNum(selected.discountUsd * rowRate)} ج.س`}
+                      <span className={`font-bold ${dirClass}`}>
+                        {fmtCurrency(discDisplay, currency)}
                       </span>
                     </div>
                     <div
@@ -575,13 +683,13 @@ export function InvoicesView({
                             ? "الإجمالي التقديري الصافي"
                             : "الصافي النهائي"}
                         </span>
-                        <span className={`text-xl font-extrabold ${showUsd ? "font-latin" : ""}`}>
-                          {showUsd ? fmtUsd(selected.netTotalUsd) : `${fmtNum(selected.netTotalUsd * rowRate)} ج.س`}
+                        <span className={`text-xl font-extrabold ${dirClass}`}>
+                          {fmtCurrency(netDisplay, currency)}
                         </span>
                       </div>
-                      {selected.isProforma && showUsd && (
+                      {selected.isProforma && isForeign && (
                         <p className="text-xs font-bold opacity-85">
-                          المعادل للتحويل الفوري اليوم ببنكك: {fmtNum(selected.netTotalUsd * rowRate)} ج.س
+                          المعادل للتحويل الفوري اليوم ببنكك: {fmtNum(liveSdg)} ج.س
                         </p>
                       )}
                     </div>
@@ -596,13 +704,13 @@ export function InvoicesView({
                         حساب داخلي للشركة فقط (لا يظهر في الفاتورة أو PDF)
                       </p>
                       <p className="mt-0.5 font-semibold">
-                        الإجمالي بالدولار: {fmtUsd(selected.netTotalUsd)} • سعر الصرف المسجل:{" "}
-                        {fmtNum(selected.exchangeRateSnapshot)} ج.س
+                        الإجمالي المرجعي: {fmtCurrency(internalTotal, internalCurr)} • سعر الصرف:{" "}
+                        {fmtNum(internalRate)} ج.س
                       </p>
                       <p className="mt-0.5 text-sm font-extrabold">
                         {selected.isProforma
-                          ? `${isProfit ? "ربح متوقع" : "خسارة متوقعة"} عند التأكيد: ${fmtUsd(selected.netProfitUsd)}`
-                          : `${isProfit ? "ربح الفاتورة" : "خسارة الفاتورة"}: ${fmtUsd(selected.netProfitUsd)}`}
+                          ? `${isProfit ? "ربح متوقع" : "خسارة متوقعة"} عند التأكيد: ${fmtCurrency(internalProfit, internalCurr)}`
+                          : `${isProfit ? "ربح الفاتورة" : "خسارة الفاتورة"}: ${fmtCurrency(internalProfit, internalCurr)}`}
                       </p>
                     </div>
                   </div>
@@ -664,9 +772,10 @@ export function InvoicesView({
                           باسم: {bankakAccountName.trim()}
                         </p>
                       )}
-                      {selected.paymentStatus === PaymentMethods.CREDIT && (
+                      {selected.invoiceCurrency !== "SDG" && (
                         <p className="mt-1.5 text-xs font-extrabold" style={{ color: proformaAccent }}>
-                          المبلغ المعادل للتحويل اليوم: {fmtNum(selected.netTotalUsd * (exchangeRate > 0 ? exchangeRate : selected.exchangeRateSnapshot))} ج.س
+                          المبلغ المعادل للتحويل اليوم:{" "}
+                          {fmtNum(getInvoiceLiveSdg(selected, safeUsdRate, safeEgpRate))} ج.س
                         </p>
                       )}
                       <p className="mt-1 text-[11px] opacity-85">

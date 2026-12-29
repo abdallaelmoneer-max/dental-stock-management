@@ -1,13 +1,18 @@
 import { useMemo, useState } from "react";
 import { Package, Plus, Search, Trash2, X } from "lucide-react";
 import {
+  CurrencyCodes,
+  DEFAULT_EGP_RATE,
+  DEFAULT_USD_RATE,
+  fmtCurrency,
   fmtNum,
-  fmtUsd,
+  getCostSdg,
   getCurrentQty,
   getEffectiveSellUsd,
   getStockStatus,
-  getUnitProfitUsd,
+  getUnitProfitSdg,
   StockStatus,
+  type ForeignCurrency,
   type Product,
 } from "../types/models";
 import { EmptyStateCard, ModalShell, StockStatusPill } from "./BrandUI";
@@ -15,6 +20,8 @@ import { EmptyStateCard, ModalShell, StockStatusPill } from "./BrandUI";
 export function InventoryView({
   products,
   exchangeRate,
+  egpExchangeRate,
+  baseCurrency,
   statusFilter,
   onStatusFilterChange,
   onSaveProduct,
@@ -23,6 +30,8 @@ export function InventoryView({
 }: {
   products: Product[];
   exchangeRate: number;
+  egpExchangeRate: number;
+  baseCurrency: ForeignCurrency;
   statusFilter: string;
   onStatusFilterChange: (s: string) => void;
   onSaveProduct: (params: {
@@ -33,7 +42,10 @@ export function InventoryView({
     manualQty: number;
     reorderLevel: number;
     costUsd: number;
+    costCurrency: ForeignCurrency;
+    costAmount: number;
     sellUsd: number;
+    sellSdgOverride?: number;
   }) => void;
   onQuickRestock: (p: Product, delta: number) => void;
   onDeleteProduct: (p: Product) => void;
@@ -206,8 +218,13 @@ export function InventoryView({
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {filtered.map((p) => {
-            const sellUsd = getEffectiveSellUsd(p, exchangeRate);
-            const profitUsd = getUnitProfitUsd(p, exchangeRate);
+            const sellSdgVal = getEffectiveSellUsd(p, exchangeRate) * exchangeRate;
+            const costSdgVal = getCostSdg(p, exchangeRate, egpExchangeRate);
+            const profitSdg = getUnitProfitSdg(p, exchangeRate, egpExchangeRate);
+            const costCurr = p.costCurrency || "USD";
+            const costAmt = p.costAmount > 0 ? p.costAmount : p.costUsd;
+            const costCurrRate = CurrencyCodes.rateFor(costCurr, exchangeRate, egpExchangeRate);
+            const profitInCostCurr = costCurrRate > 0 ? profitSdg / costCurrRate : 0;
             return (
               <button
                 key={p.code}
@@ -263,33 +280,33 @@ export function InventoryView({
                       className="text-sm font-extrabold"
                       style={{ color: "var(--primary)" }}
                     >
-                      البيع: {fmtNum(sellUsd * exchangeRate)} ج.س
+                      البيع: {fmtNum(sellSdgVal)} ج.س
                     </p>
                     <p
                       className="text-[11px]"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      التكلفة: {fmtNum(p.costUsd * exchangeRate)} ج.س
+                      التكلفة: {fmtNum(costSdgVal)} ج.س
                     </p>
                     <p
                       className="text-[10px] opacity-80"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      داخلي: بيع {fmtUsd(sellUsd)} • تكلفة {fmtUsd(p.costUsd)}
+                      تكلفة محفوظة: {fmtCurrency(costAmt, costCurr)}
                     </p>
                   </div>
                   <div
                     className="rounded-2xl px-3 py-1.5 text-left"
                     style={{
-                      background: profitUsd >= 0 ? "var(--in-bg)" : "var(--out-bg)",
-                      color: profitUsd >= 0 ? "var(--in-fg)" : "var(--out-fg)",
+                      background: profitSdg >= 0 ? "var(--in-bg)" : "var(--out-bg)",
+                      color: profitSdg >= 0 ? "var(--in-fg)" : "var(--out-fg)",
                     }}
                   >
                     <p className="text-[10px] font-bold opacity-85">
-                      {profitUsd >= 0 ? "ربح القطعة (داخلي)" : "خسارة القطعة (داخلي)"}
+                      {profitSdg >= 0 ? "ربح القطعة (داخلي)" : "خسارة القطعة (داخلي)"}
                     </p>
                     <p className="text-xs font-extrabold">
-                      {fmtUsd(profitUsd)}
+                      {fmtCurrency(profitInCostCurr, costCurr)}
                     </p>
                   </div>
                 </div>
@@ -304,6 +321,8 @@ export function InventoryView({
           product={editing}
           suggestedCode={suggestedCode}
           exchangeRate={exchangeRate}
+          egpExchangeRate={egpExchangeRate}
+          baseCurrency={baseCurrency}
           onClose={() => {
             setEditing(null);
             setAddingNew(false);
@@ -331,6 +350,8 @@ function ProductEditorModal({
   product,
   suggestedCode,
   exchangeRate,
+  egpExchangeRate,
+  baseCurrency,
   onClose,
   onQuickRestock,
   onDelete,
@@ -339,6 +360,8 @@ function ProductEditorModal({
   product: Product | null;
   suggestedCode: string;
   exchangeRate: number;
+  egpExchangeRate: number;
+  baseCurrency: ForeignCurrency;
   onClose: () => void;
   onQuickRestock: (delta: number) => void;
   onDelete: (p: Product) => void;
@@ -350,7 +373,10 @@ function ProductEditorModal({
     manualQty: number;
     reorderLevel: number;
     costUsd: number;
+    costCurrency: ForeignCurrency;
+    costAmount: number;
     sellUsd: number;
+    sellSdgOverride?: number;
   }) => void;
 }) {
   const DENTAL_CATEGORIES = [
@@ -387,28 +413,38 @@ function ProductEditorModal({
   const categoryOptions = Array.from(new Set([...DENTAL_CATEGORIES, cat])).filter(Boolean);
   const [qty, setQty] = useState(String(product?.manualQty ?? 0));
   const preservedReorder = product?.reorderLevel ?? 2;
-  const safeRate = exchangeRate > 0 ? exchangeRate : 1;
-  const [costUsd, setCostUsd] = useState(
-    product && product.costUsd > 0
-      ? String(Math.round(product.costUsd * 100) / 100)
-      : ""
+  const safeUsdRate = exchangeRate > 0 ? exchangeRate : DEFAULT_USD_RATE;
+  const safeEgpRate = egpExchangeRate > 0 ? egpExchangeRate : DEFAULT_EGP_RATE;
+  const [costCurrency, setCostCurrency] = useState<ForeignCurrency>(
+    product ? CurrencyCodes.normalizeForeign(product.costCurrency) : baseCurrency
+  );
+  const initialCostVal = product
+    ? product.costAmount > 0
+      ? product.costAmount
+      : product.costUsd
+    : 0;
+  const [costInput, setCostInput] = useState(
+    initialCostVal > 0 ? String(Math.round(initialCostVal * 100) / 100) : ""
   );
   const [sellSdg, setSellSdg] = useState(
     product
       ? (() => {
-          const s = getEffectiveSellUsd(product, safeRate) * safeRate;
+          const s = getEffectiveSellUsd(product, safeUsdRate) * safeUsdRate;
           return s > 0 ? String(Math.round(s * 100) / 100) : "";
         })()
       : ""
   );
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const costUsdNum = Number.parseFloat(costUsd) || 0;
-  const costSdgNum = costUsdNum * safeRate;
+  const activeCostRate = costCurrency === "EGP" ? safeEgpRate : safeUsdRate;
+  const costAmountNum = Number.parseFloat(costInput) || 0;
+  const costSdgNum = costAmountNum * activeCostRate;
+  const costUsdNum = safeUsdRate > 0 ? costSdgNum / safeUsdRate : 0;
   const sellSdgNum = Number.parseFloat(sellSdg) || 0;
-  const sellUsdNum = sellSdgNum / safeRate;
-  const previewProfitUsd = sellUsdNum - costUsdNum;
+  const sellUsdNum = safeUsdRate > 0 ? sellSdgNum / safeUsdRate : 0;
+  const sellInCostCurr = activeCostRate > 0 ? sellSdgNum / activeCostRate : 0;
   const previewProfitSdg = sellSdgNum - costSdgNum;
+  const previewProfitCostCurr = sellInCostCurr - costAmountNum;
 
   const fieldCls =
     "min-h-[46px] w-full rounded-2xl border px-3.5 text-sm font-semibold outline-none focus:border-[#008B74]";
@@ -544,14 +580,44 @@ function ProductEditorModal({
             style={fieldStyle}
           />
         </label>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-bold">عملة التكلفة</span>
+          <div className="grid grid-cols-2 gap-2">
+            {(["USD", "EGP"] as const).map((c) => {
+              const active = costCurrency === c;
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setCostCurrency(c)}
+                  className="min-h-[42px] rounded-full border text-xs font-extrabold cursor-pointer"
+                  style={{
+                    background: active
+                      ? "var(--primary-container)"
+                      : "var(--bg-surface-low)",
+                    color: active
+                      ? "var(--on-primary-container)"
+                      : "var(--text-primary)",
+                    borderColor: active
+                      ? "var(--primary)"
+                      : "var(--border-subtle)",
+                  }}
+                >
+                  {CurrencyCodes.labelAr(c)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="grid grid-cols-2 gap-2.5">
           <label className="text-xs font-bold">
-            سعر التكلفة ($)
+            سعر التكلفة ({CurrencyCodes.symbol(costCurrency)})
             <input
               type="number"
               step="any"
-              value={costUsd}
-              onChange={(e) => setCostUsd(e.target.value)}
+              value={costInput}
+              onChange={(e) => setCostInput(e.target.value)}
               placeholder="0"
               className={`font-latin mt-1 ${fieldCls}`}
               style={fieldStyle}
@@ -575,19 +641,20 @@ function ProductEditorModal({
           className="rounded-2xl p-3 text-xs font-bold"
           style={{
             background:
-              previewProfitUsd >= 0 ? "var(--in-bg)" : "var(--out-bg)",
-            color: previewProfitUsd >= 0 ? "var(--in-fg)" : "var(--out-fg)",
+              previewProfitSdg >= 0 ? "var(--in-bg)" : "var(--out-bg)",
+            color: previewProfitSdg >= 0 ? "var(--in-fg)" : "var(--out-fg)",
           }}
         >
           <p className="text-[11px] font-semibold opacity-85">
-            حساب داخلي (سعر الصرف {fmtNum(safeRate)} ج.س) — لا يظهر للعميل
+            حساب داخلي (1 {CurrencyCodes.symbol(costCurrency)} = {fmtNum(activeCostRate)} ج.س) — لا يظهر للعميل
           </p>
           <p className="mt-0.5 font-semibold">
-            التكلفة: {fmtUsd(costUsdNum)} ({fmtNum(costSdgNum)} ج.س) • البيع: {fmtUsd(sellUsdNum)}
+            التكلفة: {fmtCurrency(costAmountNum, costCurrency)} ({fmtNum(costSdgNum)} ج.س) • البيع:{" "}
+            {fmtCurrency(sellInCostCurr, costCurrency)}
           </p>
           <p className="mt-0.5 text-sm font-extrabold">
-            {previewProfitUsd >= 0 ? "ربح القطعة" : "خسارة القطعة"}:{" "}
-            {fmtUsd(previewProfitUsd)} ({fmtNum(previewProfitSdg)} ج.س)
+            {previewProfitSdg >= 0 ? "ربح القطعة" : "خسارة القطعة"}:{" "}
+            {fmtCurrency(previewProfitCostCurr, costCurrency)} ({fmtNum(previewProfitSdg)} ج.س)
           </p>
         </div>
 
@@ -612,7 +679,10 @@ function ProductEditorModal({
                 manualQty: parseInt(qty, 10) || 0,
                 reorderLevel: preservedReorder,
                 costUsd: costUsdNum,
+                costCurrency,
+                costAmount: costAmountNum,
                 sellUsd: sellUsdNum,
+                sellSdgOverride: sellSdgNum > 0 ? sellSdgNum : undefined,
               })
             }
             className="min-h-[48px] flex-1 rounded-full text-sm font-extrabold cursor-pointer disabled:opacity-50"

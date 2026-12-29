@@ -35,7 +35,7 @@ export function AuthView({
           <BenefitRow
             icon={<Users className="h-5 w-5" />}
             title="التسعيرة والآجل بالدولار ($)"
-            subtitle="ثبّت أسعار الأصناف والذمم بالدولار مع تحويل تلقائي للجنيه السوداني بسعر السوق اليومي."
+            subtitle="ثبّت أسعار الأصناف والديون بالدولار مع تحويل تلقائي للجنيه السوداني بسعر السوق اليومي."
           />
           <BenefitRow
             icon={<Cloud className="h-5 w-5" />}

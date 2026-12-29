@@ -44,6 +44,8 @@ data class CompanyDoc(
     val name: String = "",
     val inviteCode: String = "",
     val exchangeRate: Double = DEFAULT_USD_RATE,
+    val egpExchangeRate: Double = DEFAULT_EGP_RATE,
+    val baseCurrency: String = CurrencyCodes.USD,
     val currency: String = "SDG",
     val ownerUid: String = "",
     val logoDataUrl: String = "",
@@ -102,14 +104,23 @@ data class CloudProduct(
     val ceoUid: String = "",
     val updatedAt: Timestamp? = null
 ) {
-    fun toProduct(costUsd: Double = 0.0, liveRate: Double = DEFAULT_USD_RATE): Product {
+    fun toProduct(
+        costUsd: Double = 0.0,
+        liveRate: Double = DEFAULT_USD_RATE,
+        costCurrency: String = CurrencyCodes.USD,
+        costAmount: Double = costUsd
+    ): Product {
         val resolvedSellUsd = sellUsd?.takeIf { it > 0.0 }
             ?: if (liveRate > 0.0) sellSdg / liveRate else 0.0
-        val resolvedSellSdg = if (sellUsd != null && sellUsd > 0.0 && liveRate > 0.0) {
+        val resolvedSellSdg = if (sellSdg > 0.0) {
+            sellSdg
+        } else if (sellUsd != null && sellUsd > 0.0 && liveRate > 0.0) {
             sellUsd * liveRate
         } else {
-            sellSdg
+            0.0
         }
+        val normCurrency = CurrencyCodes.normalizeForeign(costCurrency)
+        val resolvedAmount = if (costAmount > 0.0) costAmount else costUsd
         return Product(
             code = code.ifBlank { docId },
             name = name,
@@ -120,7 +131,9 @@ data class CloudProduct(
             costEgp = costUsd,
             sellSdg = resolvedSellSdg,
             costUsd = costUsd,
-            sellUsd = resolvedSellUsd
+            sellUsd = resolvedSellUsd,
+            costCurrency = normCurrency,
+            costAmount = resolvedAmount
         )
     }
 }
@@ -132,10 +145,14 @@ data class CloudProductCost(
     val code: String = "",
     val costEgp: Double = 0.0,
     val costUsd: Double? = null,
+    val costCurrency: String? = null,
+    val costAmount: Double? = null,
     val ceoUid: String = "",
     val updatedAt: Timestamp? = null
 ) {
     val effectiveCostUsd: Double get() = costUsd?.takeIf { it >= 0.0 } ?: costEgp
+    val effectiveCostCurrency: String get() = CurrencyCodes.normalizeForeign(costCurrency)
+    val effectiveCostAmount: Double get() = costAmount?.takeIf { it >= 0.0 } ?: effectiveCostUsd
 }
 
 @Keep
@@ -238,6 +255,13 @@ data class CloudInvoice(
     val paidAmountUsd: Double? = null,
     val paidAmountSdg: Double? = null,
     val bankakRef: String? = null,
+    val invoiceCurrency: String? = null,
+    val referenceCurrency: String? = null,
+    val referenceRateSnapshot: Double? = null,
+    val subtotalRef: Double? = null,
+    val discountRef: Double? = null,
+    val netTotalRef: Double? = null,
+    val paidAmountRef: Double? = null,
     val companyId: String = "",
     val ceoUid: String = "",
     val createdByUid: String = "",
@@ -297,6 +321,13 @@ data class CloudInvoice(
         val resolvedNetUsd = netTotalUsd?.takeIf { it >= 0.0 }
             ?: (resolvedSubtotalUsd - resolvedDiscountUsd).coerceAtLeast(0.0)
 
+        val resolvedRefCurrency = CurrencyCodes.normalizeForeign(referenceCurrency)
+        val resolvedInvoiceCurrency = when {
+            !invoiceCurrency.isNullOrBlank() -> CurrencyCodes.normalizeAny(invoiceCurrency)
+            paymentStatus == PaymentMethods.CREDIT -> resolvedRefCurrency
+            else -> CurrencyCodes.SDG
+        }
+
         return Invoice(
             invoiceNo = invoiceNo,
             date = date,
@@ -320,7 +351,14 @@ data class CloudInvoice(
             netTotalUsd = resolvedNetUsd,
             paidAmountUsd = paidAmountUsd ?: 0.0,
             paidAmountSdg = paidAmountSdg ?: 0.0,
-            bankakRef = bankakRef.orEmpty()
+            bankakRef = bankakRef.orEmpty(),
+            invoiceCurrency = resolvedInvoiceCurrency,
+            referenceCurrency = resolvedRefCurrency,
+            referenceRateSnapshot = referenceRateSnapshot ?: 0.0,
+            subtotalRef = subtotalRef ?: 0.0,
+            discountRef = discountRef ?: 0.0,
+            netTotalRef = netTotalRef ?: 0.0,
+            paidAmountRef = paidAmountRef ?: 0.0
         )
     }
 }

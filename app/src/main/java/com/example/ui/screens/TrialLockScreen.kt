@@ -83,7 +83,7 @@ private val PostTrialPackages = listOf(
         features = listOf(
             "كل مزايا باقة البداية + عدد غير محدود من الأدمنز",
             "مزامنة فورية بين الأندرويد والويب",
-            "دفتر ذمم وبنكك متقدم وأرشيف الفواتير"
+            "دفتر ديون وبنكك متقدم وأرشيف الفواتير"
         ),
         isPopular = true
     ),
@@ -169,7 +169,7 @@ fun TrialLockScreen(
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "جميع بيانات شركتك (المخزون، الفواتير، والذمم بالدولار) محفوظة بأمان بالكامل. اختر الباقة المناسبة وتواصل معنا عبر واتساب للتفاصيل والتفعيل الفوري.",
+                        text = "جميع بيانات شركتك (المخزون، الفواتير، والديون) محفوظة بأمان بالكامل. اختر الباقة المناسبة وتواصل معنا عبر واتساب للتفاصيل والتفعيل الفوري.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center

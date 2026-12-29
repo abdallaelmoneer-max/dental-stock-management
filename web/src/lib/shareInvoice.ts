@@ -1,4 +1,18 @@
-import { fmtNum, fmtUsd, PaymentMethods, type CustomerDebtSummary, type Invoice } from "../types/models";
+import {
+  CurrencyCodes,
+  DEFAULT_EGP_RATE,
+  fmtCurrency,
+  fmtNum,
+  getInvoiceForeignDiscount,
+  getInvoiceForeignRemaining,
+  getInvoiceForeignSubtotal,
+  getInvoiceForeignTotal,
+  getInvoiceLineDisplayAmount,
+  getInvoiceLiveSdg,
+  PaymentMethods,
+  type CustomerDebtSummary,
+  type Invoice,
+} from "../types/models";
 
 export function sanitizePhoneForWhatsApp(raw: string): string {
   const digits = raw.replace(/\D+/g, "");
@@ -24,59 +38,67 @@ export function openWhatsApp(phone: string, message: string): void {
 export function buildInvoiceShareText(
   inv: Invoice,
   companyName: string,
-  liveRate: number
+  liveRate: number,
+  egpRate = DEFAULT_EGP_RATE
 ): string {
   const brand = companyName.trim() || "DentStock";
   const isProforma = inv.isProforma;
-  const isCredit = inv.paymentStatus === PaymentMethods.CREDIT;
-  const showUsd = isCredit;
+  const isCredit = !isProforma && inv.paymentStatus === PaymentMethods.CREDIT;
+  const currency = inv.invoiceCurrency;
+  const isForeign = currency !== "SDG";
   const header = isProforma ? "عرض سعر / فاتورة مبدئية" : "فاتورة مبيعات";
   const rate = liveRate > 0 ? liveRate : inv.exchangeRateSnapshot;
+  const safeEgpRate = egpRate > 0 ? egpRate : DEFAULT_EGP_RATE;
+  const currLabel = CurrencyCodes.labelAr(currency);
+  const subForeign = getInvoiceForeignSubtotal(inv, rate, safeEgpRate);
+  const discForeign = getInvoiceForeignDiscount(inv, rate, safeEgpRate);
+  const netForeign = getInvoiceForeignTotal(inv, rate, safeEgpRate);
+  const netSdg = getInvoiceLiveSdg(inv, rate, safeEgpRate);
+  const subSdg = inv.subtotalSdg > 0 ? inv.subtotalSdg : inv.subtotalUsd * rate;
+  const discSdg = inv.discountSdg > 0 ? inv.discountSdg : inv.discountUsd * rate;
+
   const lines: string[] = [
     brand,
     `${header}: ${inv.invoiceNo}`,
     `التاريخ: ${inv.date}`,
     `العميل: ${inv.customerName}`,
-    `${isProforma ? "الدفع المقترح" : "طريقة الدفع"}: ${inv.paymentStatus}`,
+    isProforma ? `عملة العرض: ${currLabel}` : `طريقة الدفع: ${inv.paymentStatus}`,
     "━━━━━━━━━━━━━━━━━━",
   ];
   inv.lines.forEach((line, idx) => {
-    lines.push(
-      `${idx + 1}. ${line.name} ×${line.qty} = ${showUsd ? fmtUsd(line.lineTotalUsd) : `${fmtNum(line.lineTotalUsd * rate)} ج.س`}`
-    );
+    const amount = getInvoiceLineDisplayAmount(inv, line, rate, safeEgpRate);
+    lines.push(`${idx + 1}. ${line.name} ×${line.qty} = ${fmtCurrency(amount, currency)}`);
   });
   lines.push("━━━━━━━━━━━━━━━━━━");
-  if (showUsd) {
-    lines.push(`الإجمالي قبل الخصم: ${fmtUsd(inv.subtotalUsd)}`);
-    if (inv.discountUsd > 0) {
-      lines.push(`الخصم: ${fmtUsd(inv.discountUsd)}`);
+  if (isForeign) {
+    lines.push(`الإجمالي قبل الخصم: ${fmtCurrency(subForeign, currency)}`);
+    if (discForeign > 0) {
+      lines.push(`الخصم: ${fmtCurrency(discForeign, currency)}`);
     }
-    lines.push(`الصافي النهائي: ${fmtUsd(inv.netTotalUsd)}`);
+    lines.push(`الصافي النهائي: ${fmtCurrency(netForeign, currency)}`);
     if (isProforma) {
-      lines.push(`المعادل للتحويل الفوري اليوم عبر بنكك: ${fmtNum(inv.netTotalUsd * rate)} ج.س`);
+      lines.push(`المعادل للتحويل الفوري اليوم عبر بنكك: ${fmtNum(netSdg)} ج.س`);
     }
-    if (isCredit && inv.paidAmountUsd > 0) {
-      lines.push(`المدفوع مقدماً: ${fmtUsd(inv.paidAmountUsd)}`);
-    }
-    if (isCredit && inv.remainingUsd > 0) {
-      lines.push(`المتبقي آجل: ${fmtUsd(inv.remainingUsd)}`);
+    const remForeign = getInvoiceForeignRemaining(inv, rate, safeEgpRate);
+    if (isCredit && remForeign > 0.01) {
+      const paidForeign = Math.max(0, netForeign - remForeign);
+      lines.push(`المدفوع مقدماً: ${fmtCurrency(paidForeign, currency)}`);
+      lines.push(`المتبقي آجل: ${fmtCurrency(remForeign, currency)}`);
     }
   } else {
-    lines.push(`الإجمالي قبل الخصم: ${fmtNum(inv.subtotalUsd * rate)} ج.س`);
-    if (inv.discountUsd > 0) {
-      lines.push(`الخصم: ${fmtNum(inv.discountUsd * rate)} ج.س`);
+    lines.push(`الإجمالي قبل الخصم: ${fmtNum(subSdg)} ج.س`);
+    if (discSdg > 0) {
+      lines.push(`الخصم: ${fmtNum(discSdg)} ج.س`);
     }
-    lines.push(`الصافي النهائي: ${fmtNum(inv.netTotalUsd * rate)} ج.س`);
+    lines.push(`الصافي النهائي: ${fmtNum(netSdg)} ج.س`);
   }
-  if (inv.bankakRef) {
+  if (!isProforma && inv.bankakRef) {
     lines.push(`رقم عملية بنكك: ${inv.bankakRef}`);
   }
-  if (isProforma && isCredit) {
-    lines.push("ملاحظة: هذه فاتورة مبدئية (عرض سعر) بنظام الآجل ومُسعّرة بالدولار وتُسوّى بسعر الصرف يوم السداد.");
-  } else if (isProforma) {
+  if (isProforma) {
     lines.push("ملاحظة: هذه فاتورة مبدئية (عرض سعر) للعلم والتسعير فقط ولم يُخصم من المخزون.");
   } else if (isCredit) {
-    lines.push("ملاحظة: الرصيد المتبقي مسجل كذمة آجلة بالدولار وتُسوّى بسعر الصرف يوم السداد.");
+    lines.push(`ملاحظة: الرصيد المتبقي مسجل كدين آجل (${currLabel}) ويُسوّى بسعر الصرف يوم السداد.`);
   }
   lines.push("شكراً لتعاملكم معنا • DentStock");
   return lines.join("\n");
