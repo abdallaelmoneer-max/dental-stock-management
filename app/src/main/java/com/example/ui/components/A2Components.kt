@@ -250,8 +250,8 @@ fun A2LogoBadge(
         shadowElevation = 3.dp
     ) {
         Image(
-            painter = painterResource(id = R.drawable.a2_company_logo),
-            contentDescription = "شعار منصة إدارة مستلزمات الأسنان",
+            painter = painterResource(id = R.drawable.dentstock_logo),
+            contentDescription = "DentStock logo",
             contentScale = ContentScale.Fit,
             modifier = Modifier
                 .fillMaxSize()

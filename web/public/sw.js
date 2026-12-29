@@ -1,11 +1,11 @@
-const CACHE_NAME = "a2-dental-shell-v1";
+const CACHE_NAME = "dentstock-shell-v2";
 const APP_SHELL = [
   "/",
   "/index.html",
   "/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
-  "/icons/a2-company-logo.png",
+  "/icons/dentstock-logo.png",
 ];
 
 self.addEventListener("install", (event) => {
