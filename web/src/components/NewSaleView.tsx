@@ -276,10 +276,10 @@ export function NewSaleView({
 
                   {inCart > 0 ? (
                     <div
-                      className="flex items-center gap-1 rounded-full border p-1"
+                      className="flex min-h-[46px] items-center gap-1 rounded-full border px-1"
                       style={{
                         background: "var(--bg-surface-container)",
-                        borderColor: "var(--border-subtle)",
+                        borderColor: "var(--primary)",
                       }}
                     >
                       <button
@@ -319,7 +319,7 @@ export function NewSaleView({
                       type="button"
                       disabled={outOfStock}
                       onClick={() => onIncrementItem(p)}
-                      className="press-spring flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-xs font-extrabold cursor-pointer disabled:opacity-45"
+                      className="press-spring flex min-h-[46px] items-center gap-1.5 rounded-full px-5 text-xs font-extrabold cursor-pointer disabled:opacity-45"
                       style={{
                         background: "var(--primary)",
                         color: "var(--on-primary)",

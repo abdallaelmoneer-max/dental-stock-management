@@ -497,18 +497,18 @@ fun NewSaleScreen(
                         val blockIncrement = !isProforma && remaining <= 0
                         val qtyPulse = rememberBounceScale(inCartQty)
 
+                        // Keep card height 100% stable before & after adding items (zero layout jump / popup shift)
                         Surface(
                             shape = RoundedCornerShape(24.dp),
                             color = when {
-                                inCartQty > 0 && isProforma -> a2.proformaBg.copy(alpha = if (a2.isDark) 0.55f else 0.42f)
-                                inCartQty > 0 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (a2.isDark) 0.36f else 0.34f)
+                                inCartQty > 0 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (a2.isDark) 0.36f else 0.28f)
                                 else -> expressiveCardColor()
                             },
-                            tonalElevation = if (inCartQty > 0) 3.dp else 1.dp,
+                            tonalElevation = if (inCartQty > 0) 2.dp else 1.dp,
                             border = if (inCartQty > 0) {
                                 BorderStroke(
                                     width = 1.5.dp,
-                                    color = if (isProforma) a2.proformaAccent else MaterialTheme.colorScheme.primary
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             } else {
                                 expressiveCardBorder()
@@ -517,63 +517,85 @@ fun NewSaleScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(9.dp)
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Row(
+                                Column(
                                     modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(9.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainer
+                                        ) {
+                                            Text(
+                                                text = prod.code,
+                                                fontFamily = JakartaFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = prod.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${fmtNum(prod.effectiveSellSdg(safeRate))} ج.س",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = "• المتوفر: ${prod.currentQty}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (prod.currentQty > 0) a2.inStockFg else a2.outOfStockFg
+                                        )
+                                    }
+                                }
+
+                                // Fixed 48.dp action row: swaps "+ إضافة" in-place with "[- qty +]" without shifting cards
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                                        ) {
-                                            Surface(
-                                                shape = RoundedCornerShape(9.dp),
-                                                color = MaterialTheme.colorScheme.surfaceContainer
-                                            ) {
-                                                Text(
-                                                    text = prod.code,
-                                                    fontFamily = JakartaFontFamily,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 11.sp,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                                )
-                                            }
-                                            Text(
-                                                text = prod.name,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = "${fmtNum(prod.effectiveSellSdg(safeRate))} ج.س",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            Text(
-                                                text = "• المتوفر: ${prod.currentQty}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.Medium,
-                                                color = if (prod.currentQty > 0) a2.inStockFg else a2.outOfStockFg
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = if (inCartQty > 0) {
+                                            "الإجمالي: ${fmtNum(prod.effectiveSellSdg(safeRate) * inCartQty)} ج.س"
+                                        } else {
+                                            prod.category
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (inCartQty > 0) FontWeight.ExtraBold else FontWeight.Medium,
+                                        color = if (inCartQty > 0) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
+                                    )
 
                                     if (inCartQty == 0) {
                                         val addInteraction = remember { MutableInteractionSource() }
@@ -583,12 +605,13 @@ fun NewSaleScreen(
                                             interactionSource = addInteraction,
                                             shape = CircleShape,
                                             colors = ButtonDefaults.buttonColors(
-                                                containerColor = if (isProforma) a2.proformaAccent else MaterialTheme.colorScheme.primary,
-                                                contentColor = if (isProforma) a2.onBrandAccentContainer else MaterialTheme.colorScheme.onPrimary
+                                                containerColor = MaterialTheme.colorScheme.primary,
+                                                contentColor = MaterialTheme.colorScheme.onPrimary
                                             ),
-                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
                                             modifier = Modifier
-                                                .livePressScale(addInteraction, 0.92f)
+                                                .height(48.dp)
+                                                .livePressScale(addInteraction, 0.94f)
                                                 .testTag("add_product_${prod.code}")
                                         ) {
                                             Text(
@@ -596,61 +619,53 @@ fun NewSaleScreen(
                                                 fontWeight = FontWeight.Bold
                                             )
                                         }
-                                    }
-                                }
-
-                                // Direct keyboard numeric quantity row (shown when item is in cart)
-                                AnimatedVisibility(
-                                    visible = inCartQty > 0,
-                                    enter = expandVertically(),
-                                    exit = shrinkVertically()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "الإجمالي: ${fmtNum(prod.effectiveSellSdg(safeRate) * inCartQty)} ج.س",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isProforma) a2.proformaAccent else MaterialTheme.colorScheme.primary
-                                        )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            LiveFilledTonalIconButton(
-                                                onClick = { onDecrementItem(prod.code) }
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Remove,
-                                                    contentDescription = "تقليل ${prod.name}",
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                            DirectQuantityInput(
-                                                quantity = inCartQty,
-                                                isProforma = isProforma,
-                                                pulseScale = qtyPulse,
-                                                onCommitQuantity = { newQty ->
-                                                    onSetItemQuantity(prod, newQty)
-                                                },
-                                                modifier = Modifier.testTag("qty_input_${prod.code}")
+                                    } else {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.surfaceContainer,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
                                             )
-                                            LiveFilledIconButton(
-                                                enabled = !blockIncrement,
-                                                onClick = { onIncrementItem(prod) },
-                                                colors = IconButtonDefaults.filledIconButtonColors(
-                                                    containerColor = if (isProforma) a2.proformaAccent else MaterialTheme.colorScheme.primary,
-                                                    contentColor = if (isProforma) a2.onBrandAccentContainer else MaterialTheme.colorScheme.onPrimary
-                                                )
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Add,
-                                                    contentDescription = "إضافة ${prod.name}",
-                                                    modifier = Modifier.size(18.dp)
+                                                LiveIconButton(
+                                                    onClick = { onDecrementItem(prod.code) }
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Remove,
+                                                        contentDescription = "تقليل ${prod.name}",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                                DirectQuantityInput(
+                                                    quantity = inCartQty,
+                                                    isProforma = false,
+                                                    pulseScale = qtyPulse,
+                                                    onCommitQuantity = { newQty ->
+                                                        onSetItemQuantity(prod, newQty)
+                                                    },
+                                                    modifier = Modifier.testTag("qty_input_${prod.code}")
                                                 )
+                                                LiveIconButton(
+                                                    enabled = !blockIncrement,
+                                                    onClick = { onIncrementItem(prod) }
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Add,
+                                                        contentDescription = "إضافة ${prod.name}",
+                                                        tint = if (blockIncrement) {
+                                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                                        } else {
+                                                            MaterialTheme.colorScheme.primary
+                                                        },
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -661,92 +676,212 @@ fun NewSaleScreen(
                 }
             }
 
-            // 5. Expressive Detached Bottom Checkout Dock (SDG primary for customers + internal USD profit/loss)
-            AnimatedVisibility(
-                visible = cart.isNotEmpty(),
-                enter = expandVertically(),
-                exit = shrinkVertically()
+            // 5. Permanently Docked Compact Checkout Bar (never pops up over items while adding)
+            val isProfit = netProfitUsd >= -0.005
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(24.dp),
+                color = expressiveCardColor(),
+                tonalElevation = 4.dp,
+                shadowElevation = 6.dp,
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.primary.copy(alpha = if (cart.isNotEmpty()) 0.35f else 0.14f)
+                )
             ) {
-                Surface(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 10.dp),
-                    shape = RoundedCornerShape(28.dp),
-                    color = expressiveCardColor(),
-                    tonalElevation = 4.dp,
-                    shadowElevation = 10.dp,
-                    border = BorderStroke(
-                        1.dp,
-                        if (isProforma) a2.proformaAccent.copy(alpha = 0.55f)
-                        else MaterialTheme.colorScheme.primary.copy(alpha = if (a2.isDark) 0.28f else 0.16f)
-                    )
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 13.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                    // Expanded cart details — shown ONLY when the user explicitly taps the summary row or chevron
+                    AnimatedVisibility(visible = cartExpanded && cart.isNotEmpty()) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.heightIn(max = maxCartHeight)
                         ) {
-                            val cartRowInteraction = remember { MutableInteractionSource() }
                             Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .livePressScale(cartRowInteraction, 0.97f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable(
-                                        interactionSource = cartRowInteraction,
-                                        indication = androidx.compose.material3.ripple(),
-                                        onClick = { cartExpanded = !cartExpanded }
-                                    )
-                                    .padding(vertical = 4.dp)
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .graphicsLayer {
-                                            scaleX = cartBounce
-                                            scaleY = cartBounce
-                                        }
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (isProforma) a2.proformaBg else MaterialTheme.colorScheme.primaryContainer
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ShoppingCart,
-                                        contentDescription = "السلة",
-                                        tint = if (isProforma) a2.proformaAccent else MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                Text(
+                                    text = "الأصناف المضافة ($totalPieces قطعة)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                TextButton(onClick = {
+                                    cartExpanded = false
+                                    onClearCart()
+                                }) {
+                                    Text("تفريغ السلة", color = a2.outOfStockFg, fontWeight = FontWeight.SemiBold)
                                 }
-                                Column {
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            LazyColumn(
+                                modifier = Modifier.weight(1f, fill = false),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                items(cart, key = { it.product.code }) { item ->
+                                    val itemPulse = rememberBounceScale(item.qty)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = item.product.name,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${item.qty} × ${fmtNum(item.product.effectiveSellSdg(safeRate))} = ${fmtNum(item.product.effectiveSellSdg(safeRate) * item.qty)} ج.س",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        DirectQuantityInput(
+                                            quantity = item.qty,
+                                            isProforma = false,
+                                            pulseScale = itemPulse,
+                                            onCommitQuantity = { newQty ->
+                                                onSetItemQuantity(item.product, newQty)
+                                            },
+                                            modifier = Modifier.testTag("cart_qty_input_${item.product.code}")
+                                        )
+                                        LiveIconButton(onClick = { onRemoveItem(item.product.code) }) {
+                                            Icon(
+                                                Icons.Default.DeleteOutline,
+                                                contentDescription = "حذف ${item.product.name}",
+                                                tint = a2.outOfStockFg
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            // Internal-only USD profit/loss strip inside expanded cart (never on customer invoice)
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isProfit) a2.inStockBg else a2.outOfStockBg,
+                                border = BorderStroke(
+                                    1.dp,
+                                    (if (isProfit) a2.inStockFg else a2.outOfStockFg).copy(alpha = 0.25f)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text(
-                                        text = "${fmtNum(netTotalSdg)} ج.س",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                    Text(
-                                        text = if (discountSdg > 0.0) {
-                                            "$totalPieces قطعة • خصم ${fmtNum(discountSdg)} ج.س"
-                                        } else {
-                                            "$totalPieces قطعة • تسعيرة العميل بالجنيه السوداني"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
+                                        text = "داخلي فقط: تكلفة ${com.example.data.fmtUsd(totalCostUsd)} • بيع ${com.example.data.fmtUsd(netTotalUsd)}",
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    Text(
+                                        text = if (isProfit) {
+                                            "ربح +${com.example.data.fmtUsd(kotlin.math.abs(netProfitUsd))}"
+                                        } else {
+                                            "خسارة -${com.example.data.fmtUsd(kotlin.math.abs(netProfitUsd))}"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (isProfit) a2.inStockFg else a2.outOfStockFg
+                                    )
                                 }
                             }
-                            TextButton(onClick = onClearCart) {
-                                Text("تفريغ", color = a2.outOfStockFg, fontWeight = FontWeight.SemiBold)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    }
+
+                    // Single compact docked row (always visible — fixed height so LazyColumn never jumps)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val cartRowInteraction = remember { MutableInteractionSource() }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .livePressScale(cartRowInteraction, 0.97f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(
+                                    enabled = cart.isNotEmpty(),
+                                    interactionSource = cartRowInteraction,
+                                    indication = androidx.compose.material3.ripple(),
+                                    onClick = { cartExpanded = !cartExpanded }
+                                )
+                                .padding(vertical = 2.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .graphicsLayer {
+                                        scaleX = cartBounce
+                                        scaleY = cartBounce
+                                    }
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (cart.isNotEmpty()) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceContainer
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ShoppingCart,
+                                    contentDescription = "السلة",
+                                    tint = if (cart.isNotEmpty()) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp)
+                                )
                             }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (cart.isNotEmpty()) "${fmtNum(netTotalSdg)} ج.س" else "السلة فارغة",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (cart.isNotEmpty()) MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (cart.isNotEmpty()) {
+                                        val pLabel = if (isProfit) {
+                                            "ربح +${com.example.data.fmtUsd(kotlin.math.abs(netProfitUsd))}"
+                                        } else {
+                                            "خسارة -${com.example.data.fmtUsd(kotlin.math.abs(netProfitUsd))}"
+                                        }
+                                        "$totalPieces قطعة • $pLabel"
+                                    } else {
+                                        "اضغط + إضافة لاختيار الأصناف"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (cart.isNotEmpty()) {
+                                        if (isProfit) a2.inStockFg else a2.outOfStockFg
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        if (cart.isNotEmpty()) {
                             LiveIconButton(onClick = { cartExpanded = !cartExpanded }) {
                                 Icon(
                                     imageVector = Icons.Default.ExpandLess,
@@ -756,146 +891,32 @@ fun NewSaleScreen(
                             }
                         }
 
-                        AnimatedVisibility(visible = cartExpanded) {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.heightIn(max = maxCartHeight)
-                            ) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    items(cart, key = { it.product.code }) { item ->
-                                        val itemPulse = rememberBounceScale(item.qty)
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = item.product.name,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = "${item.qty} × ${fmtNum(item.product.effectiveSellSdg(safeRate))} = ${fmtNum(item.product.effectiveSellSdg(safeRate) * item.qty)} ج.س",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                            DirectQuantityInput(
-                                                quantity = item.qty,
-                                                isProforma = isProforma,
-                                                pulseScale = itemPulse,
-                                                onCommitQuantity = { newQty ->
-                                                    onSetItemQuantity(item.product, newQty)
-                                                },
-                                                modifier = Modifier.testTag("cart_qty_input_${item.product.code}")
-                                            )
-                                            LiveIconButton(onClick = { onRemoveItem(item.product.code) }) {
-                                                Icon(
-                                                    Icons.Default.DeleteOutline,
-                                                    contentDescription = "حذف ${item.product.name}",
-                                                    tint = a2.outOfStockFg
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Internal-only USD profit/loss strip (never shown on customer invoice/PDF/WhatsApp)
-                        val isProfit = netProfitUsd >= -0.005
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (isProfit) a2.inStockBg else a2.outOfStockBg,
-                            border = BorderStroke(
-                                1.dp,
-                                (if (isProfit) a2.inStockFg else a2.outOfStockFg).copy(alpha = 0.25f)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "حساب داخلي للشركة فقط (لا يظهر في الفاتورة)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isProfit) a2.inStockFg else a2.outOfStockFg
-                                    )
-                                    Text(
-                                        text = "بسعر ${fmtNum(safeRate)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "التكلفة: ${com.example.data.fmtUsd(totalCostUsd)} • البيع: ${com.example.data.fmtUsd(netTotalUsd)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontFamily = JakartaFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = if (isProfit) {
-                                            "ربح: +${com.example.data.fmtUsd(kotlin.math.abs(netProfitUsd))}"
-                                        } else {
-                                            "خسارة: -${com.example.data.fmtUsd(kotlin.math.abs(netProfitUsd))}"
-                                        },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontFamily = JakartaFontFamily,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = if (isProfit) a2.inStockFg else a2.outOfStockFg
-                                    )
-                                }
-                            }
-                        }
-
                         val saveInteraction = remember { MutableInteractionSource() }
                         Button(
+                            enabled = cart.isNotEmpty(),
                             onClick = onSaveInvoice,
                             interactionSource = saveInteraction,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp)
+                                .height(48.dp)
                                 .livePressScale(saveInteraction, 0.96f)
                                 .testTag("save_invoice_button"),
                             shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isProforma) a2.brandAccentBright else MaterialTheme.colorScheme.primary,
-                                contentColor = if (isProforma) a2.onBrandAccentContainer else MaterialTheme.colorScheme.onPrimary
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
                             )
                         ) {
                             Icon(
                                 imageVector = if (isProforma) Icons.Default.Description else Icons.Default.CheckCircle,
                                 contentDescription = null,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(18.dp)
                             )
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(
-                                text = if (isProforma) {
-                                    "حفظ مبدئية (${fmtNum(netTotalSdg)} ج.س)"
-                                } else {
-                                    "حفظ الفاتورة (${fmtNum(netTotalSdg)} ج.س)"
-                                },
+                                text = if (isProforma) "حفظ مبدئية" else "حفظ",
                                 fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                maxLines = 1
                             )
                         }
                     }
