@@ -230,16 +230,16 @@ private fun buildDynamicDarkScheme(primary: Color, accent: Color): Pair<ColorSch
         Color.White, minContrast = 3.8, darken = true, maxSaturation = 0.78f
     )
 
-    // Subtle midnight surface ladder tinted with the company's logo hue
-    val background = blendColors(Color(0xFF090E14), primaryDeep, 0.18f)
-    val surface = blendColors(Color(0xFF101720), primaryDeep, 0.20f)
-    val surfaceLowest = blendColors(Color(0xFF060A0F), primaryDeep, 0.16f)
-    val surfaceLow = blendColors(Color(0xFF141E29), primaryDeep, 0.22f)
-    val surfaceContainer = blendColors(Color(0xFF192633), primaryDeep, 0.24f)
-    val surfaceHigh = blendColors(Color(0xFF213142), primaryDeep, 0.26f)
-    val surfaceHighest = blendColors(Color(0xFF2A3D50), primaryDeep, 0.28f)
-    val outline = blendColors(Color(0xFF33485C), primaryMid, 0.14f)
-    val outlineVariant = blendColors(Color(0xFF223445), primaryMid, 0.10f)
+    // Crisp neutral midnight surface ladder with minimal brand tint so any logo hue stays clean & readable
+    val background = blendColors(Color(0xFF0B0F14), primaryDeep, 0.04f)
+    val surface = blendColors(Color(0xFF131922), primaryDeep, 0.05f)
+    val surfaceLowest = blendColors(Color(0xFF080B0F), primaryDeep, 0.03f)
+    val surfaceLow = blendColors(Color(0xFF19212C), primaryDeep, 0.05f)
+    val surfaceContainer = blendColors(Color(0xFF1F2937), primaryDeep, 0.06f)
+    val surfaceHigh = blendColors(Color(0xFF263242), primaryDeep, 0.06f)
+    val surfaceHighest = blendColors(Color(0xFF2E3C4E), primaryDeep, 0.07f)
+    val outline = blendColors(Color(0xFF39485C), primaryMid, 0.08f)
+    val outlineVariant = blendColors(Color(0xFF263242), primaryMid, 0.06f)
 
     // Guarantee primary & accent text/icons stay crisp against dark surfaces (>= 5.8:1)
     val primaryLuminous = ensureContrast(

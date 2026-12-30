@@ -176,75 +176,168 @@ export function DashboardView({
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 pb-28 md:p-6 md:pb-8">
-      {/* Hero Financial Summary Card */}
-      <div className="a2-header-gradient overflow-hidden rounded-[24px] border border-[#008B74] p-5 text-white shadow-md md:p-7">
-        <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full border border-[#2a4a5e] bg-[#081722] px-3 py-1 text-xs font-bold text-[#e6f3f6]">
-                صافي المبيعات ({finalInvoices.length} فاتورة نهائية)
-              </span>
-              <span className="rounded-full border border-[#00a9ce] bg-[#081722] px-3 py-1 text-xs font-bold text-[#dff7fc]">
-                1 {refSymbol} = {fmtNum(activeRate)} ج.س
-              </span>
-              {licenseRecord?.status === LicenseStatus.TRIAL && (
-                <span className="rounded-full border border-[#ffca6b] bg-[#362506] px-3 py-1 text-xs font-extrabold text-[#ffe5ac]">
-                  تجريبي: {trialDays} يوم متبقي
+      {/* Hero Financial Summary Card — Clean Opaque Surface */}
+      <div
+        className="overflow-hidden rounded-[24px] border shadow-xs"
+        style={{
+          background: "var(--bg-card)",
+          borderColor: "var(--border-subtle)",
+        }}
+      >
+        <div className="h-1 w-full" style={{ background: "var(--primary)" }} />
+        <div className="p-5 md:p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className="inline-block h-2 w-2 rounded-full"
+                  style={{ background: "var(--primary)" }}
+                />
+                <span
+                  className="text-xs font-bold"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  المبيعات المحققة (النهائية)
                 </span>
-              )}
-              {licenseRecord?.status === LicenseStatus.ACTIVE && (
-                <span className="rounded-full border border-[#2fd1b4] bg-[#083029] px-3 py-1 text-xs font-extrabold text-[#c7f7ed]">
-                  ترخيص مفعّل مدى الحياة
+              </div>
+              <p
+                className="text-3xl font-extrabold tracking-tight md:text-4xl"
+                style={{ color: "var(--text-primary)" }}
+              >
+                {fmtCurrency(totalSalesRef, baseCurrency)}
+              </p>
+              <p
+                className="text-xs font-semibold"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                ≈ {fmtNum(totalSalesRef * activeRate)} ج.س •{" "}
+                {finalInvoices.length} فاتورة
+              </p>
+              {(licenseRecord?.status === LicenseStatus.TRIAL ||
+                licenseRecord?.status === LicenseStatus.ACTIVE) && (
+                <span
+                  className="mt-1 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold"
+                  style={{
+                    background: "var(--bg-surface-low)",
+                    borderColor: "var(--border-subtle)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ background: "var(--primary)" }}
+                  />
+                  {licenseRecord.status === LicenseStatus.TRIAL
+                    ? `تجربة مجانية • متبقي ${trialDays} يوم`
+                    : "ترخيص مفعّل مدى الحياة"}
                 </span>
               )}
             </div>
-            <p className="text-3xl font-extrabold tracking-tight md:text-4xl">
-              {fmtCurrency(totalSalesRef, baseCurrency)}
-            </p>
-            <p className="text-xs font-semibold text-[#c6e4ea]">
-              المعادل بسعر اليوم: {fmtNum(totalSalesRef * activeRate)} ج.س
-            </p>
+
+            <div
+              className="shrink-0 rounded-2xl border px-3.5 py-2.5 text-center"
+              style={{
+                background: "var(--bg-surface-low)",
+                borderColor: "var(--border-subtle)",
+              }}
+            >
+              <p
+                className="text-[11px] font-semibold"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {baseCurrency === "EGP" ? "سعر المصري" : "سعر الدولار"}
+              </p>
+              <p
+                className="font-latin text-lg font-extrabold"
+                style={{ color: "var(--text-primary)" }}
+              >
+                {fmtNum(activeRate)}
+              </p>
+              <p
+                className="text-[10px] font-semibold"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                ج.س / 1 {refSymbol}
+              </p>
+            </div>
           </div>
 
-          <div className="flex flex-col gap-2.5 sm:flex-row md:flex-col md:min-w-[240px]">
-            <div className="rounded-2xl border border-[#245a5a] bg-[#071822] px-4 py-3">
-              <div className="flex items-center gap-2 text-xs text-[#9ef0e0]">
+          {/* Flat Net Profit Ribbon */}
+          <div
+            className="mt-4 flex items-center justify-between gap-3 rounded-2xl px-4 py-3"
+            style={{ background: "var(--bg-surface-low)" }}
+          >
+            <div className="flex items-center gap-2.5">
+              <div
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+                style={{
+                  background: "var(--primary-container)",
+                  color: "var(--on-primary-container)",
+                }}
+              >
                 <TrendingUp className="h-4 w-4" />
-                <span className="font-bold">صافي الربح المحقق</span>
               </div>
-              <p className="mt-1 text-xl font-extrabold text-white">
+              <span
+                className="text-sm font-bold"
+                style={{ color: "var(--text-primary)" }}
+              >
+                صافي ربح المبيعات
+              </span>
+            </div>
+            <div className="text-left">
+              <p
+                className="text-base font-extrabold"
+                style={{ color: "var(--text-primary)" }}
+              >
                 {fmtCurrency(totalProfitRef, baseCurrency)}
               </p>
-              <p className="text-[11px] font-semibold text-[#b9dce3]">
+              <p
+                className="text-[11px] font-semibold"
+                style={{ color: "var(--text-secondary)" }}
+              >
                 ≈ {fmtNum(totalProfitRef * activeRate)} ج.س
               </p>
             </div>
           </div>
-        </div>
 
-        {/* Primary Quick Actions */}
-        <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-          <button
-            type="button"
-            onClick={onStartNewSale}
-            className="press-spring flex min-h-[50px] items-center justify-center gap-2 rounded-full bg-white px-5 text-sm font-extrabold text-[#0b1c2c] shadow-sm cursor-pointer"
-          >
-            <ShoppingCart className="h-4 w-4" />
-            <span>فاتورة مبيعات جديدة</span>
-          </button>
-          <button
-            type="button"
-            onClick={onStartProforma}
-            className="press-spring flex min-h-[50px] items-center justify-center gap-2 rounded-full border border-[#5ad2eb] bg-[#071822] px-5 text-sm font-extrabold text-white cursor-pointer"
-          >
-            <FilePlus2 className="h-4 w-4 text-[#7fe0f5]" />
-            <span>فاتورة مبدئية (عرض سعر)</span>
-          </button>
+          {/* Strictly Equal, Balanced Primary & Secondary Actions */}
+          <div className="mt-4 grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={onStartNewSale}
+              className="press-spring flex min-h-[52px] items-center justify-center gap-2 rounded-2xl px-4 text-sm font-extrabold cursor-pointer"
+              style={{
+                background: "var(--primary)",
+                color: "var(--on-primary)",
+              }}
+            >
+              <ShoppingCart className="h-4 w-4 shrink-0" />
+              <span className="truncate">فاتورة جديدة</span>
+            </button>
+            <button
+              type="button"
+              onClick={onStartProforma}
+              className="press-spring flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border px-4 text-sm font-bold cursor-pointer"
+              style={{
+                background: "var(--bg-surface-high)",
+                borderColor: "var(--border-subtle)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <FilePlus2 className="h-4 w-4 shrink-0" />
+              <span className="truncate">فاتورة مبدئية</span>
+            </button>
+          </div>
           {cartItemCount > 0 && (
             <button
               type="button"
               onClick={onResumeCart}
-              className="press-spring flex min-h-[50px] items-center justify-center gap-2 rounded-full border border-white bg-[#0e3142] px-5 text-sm font-bold text-white cursor-pointer sm:col-span-2 lg:col-span-1"
+              className="press-spring mt-2.5 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border px-4 text-sm font-bold cursor-pointer"
+              style={{
+                background: "var(--proforma-bg)",
+                borderColor: "var(--proforma-accent)",
+                color: "var(--proforma-fg)",
+              }}
             >
               <span>
                 استكمال السلة ({cartItemCount}{" "}
@@ -255,22 +348,46 @@ export function DashboardView({
         </div>
       </div>
 
-      {/* Prominent Debt Ledger + Team + Archive Strip */}
+      {/* Prominent Debt Ledger + Team + Archive Strip (Harmonized Opaque Cards) */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <button
           type="button"
           onClick={onOpenDebts}
-          className="expressive-card expressive-card-interactive flex min-h-[76px] items-center justify-between rounded-3xl px-5 py-4 text-right cursor-pointer"
-          style={{
-            background: "var(--low-bg)",
-            color: "var(--low-fg)",
-            borderColor: "var(--low-fg)",
-          }}
+          className="expressive-card expressive-card-interactive flex min-h-[76px] items-center justify-between rounded-2xl px-4 py-3.5 text-right cursor-pointer"
+          style={
+            totalReceivablesUsd > 0.01
+              ? {
+                  background: "var(--low-bg)",
+                  color: "var(--low-fg)",
+                  borderColor: "var(--low-fg)",
+                }
+              : undefined
+          }
         >
           <div className="flex items-center gap-3">
-            <Wallet className="h-6 w-6" />
+            <div
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+              style={
+                totalReceivablesUsd > 0.01
+                  ? { background: "transparent", color: "var(--low-fg)" }
+                  : {
+                      background: "var(--bg-surface-low)",
+                      color: "var(--primary)",
+                    }
+              }
+            >
+              <Wallet className="h-5 w-5" />
+            </div>
             <div>
-              <p className="text-xs font-bold">
+              <p
+                className="text-xs font-bold"
+                style={{
+                  color:
+                    totalReceivablesUsd > 0.01
+                      ? "var(--low-fg)"
+                      : "var(--text-secondary)",
+                }}
+              >
                 الديون والآجل ({debtorsCount} عميل)
               </p>
               <p className="text-base font-extrabold">
@@ -278,37 +395,61 @@ export function DashboardView({
               </p>
             </div>
           </div>
-          <span className="text-xs font-extrabold underline">فتح</span>
+          <span
+            className="text-xs font-extrabold underline"
+            style={{
+              color:
+                totalReceivablesUsd > 0.01
+                  ? "var(--low-fg)"
+                  : "var(--text-secondary)",
+            }}
+          >
+            فتح
+          </span>
         </button>
 
         <button
           type="button"
           onClick={onOpenTeam}
-          className="expressive-card expressive-card-interactive flex min-h-[76px] items-center justify-between rounded-3xl px-5 py-4 text-right cursor-pointer"
-          style={{
-            background: "var(--proforma-bg)",
-            color: "var(--proforma-fg)",
-            borderColor: "var(--proforma-accent)",
-          }}
+          className="expressive-card expressive-card-interactive flex min-h-[76px] items-center justify-between rounded-2xl px-4 py-3.5 text-right cursor-pointer"
         >
           <div className="flex items-center gap-3">
-            <Users className="h-6 w-6" />
+            <div
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+              style={{
+                background: "var(--bg-surface-low)",
+                color: "var(--primary)",
+              }}
+            >
+              <Users className="h-5 w-5" />
+            </div>
             <div>
-              <p className="text-xs font-bold">
+              <p
+                className="text-xs font-bold"
+                style={{ color: "var(--text-secondary)" }}
+              >
                 الإدارة • {teamCount} أدمن
               </p>
-              <p className="font-latin text-base font-extrabold tracking-widest">
+              <p
+                className="font-latin text-base font-extrabold tracking-widest"
+                style={{ color: "var(--primary)" }}
+              >
                 {inviteCode ? `كود: ${inviteCode}` : "إدارة الفريق"}
               </p>
             </div>
           </div>
-          <span className="text-xs font-extrabold underline">عرض</span>
+          <span
+            className="text-xs font-extrabold underline"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            عرض
+          </span>
         </button>
 
         <button
           type="button"
           onClick={onViewArchivedInvoices}
-          className="expressive-card expressive-card-interactive flex min-h-[76px] items-center justify-between rounded-3xl px-5 py-4 text-right cursor-pointer"
+          className="expressive-card expressive-card-interactive flex min-h-[76px] items-center justify-between rounded-2xl px-4 py-3.5 text-right cursor-pointer"
           style={
             archivedCount > 0
               ? {
@@ -320,15 +461,45 @@ export function DashboardView({
           }
         >
           <div className="flex items-center gap-3">
-            <Archive className="h-6 w-6" />
+            <div
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+              style={
+                archivedCount > 0
+                  ? { background: "transparent", color: "var(--out-fg)" }
+                  : {
+                      background: "var(--bg-surface-low)",
+                      color: "var(--text-secondary)",
+                    }
+              }
+            >
+              <Archive className="h-5 w-5" />
+            </div>
             <div>
-              <p className="text-xs font-bold">أرشيف المحذوفات</p>
+              <p
+                className="text-xs font-bold"
+                style={{
+                  color:
+                    archivedCount > 0
+                      ? "var(--out-fg)"
+                      : "var(--text-secondary)",
+                }}
+              >
+                أرشيف المحذوفات
+              </p>
               <p className="text-base font-extrabold">
                 {archivedCount} فاتورة محفوظة
               </p>
             </div>
           </div>
-          <span className="text-xs font-extrabold underline">فتح</span>
+          <span
+            className="text-xs font-extrabold underline"
+            style={{
+              color:
+                archivedCount > 0 ? "var(--out-fg)" : "var(--text-secondary)",
+            }}
+          >
+            فتح
+          </span>
         </button>
       </div>
 

@@ -226,36 +226,30 @@ fun DashboardScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Luminous Material 3 Expressive Aurora Hero Card
+            // 1. Clean, High-Contrast Opaque Financial Summary Card
             item(key = "hero") {
                 Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = Color.Transparent,
-                    shadowElevation = if (a2.isDark) 0.dp else 6.dp,
-                    border = BorderStroke(
-                        1.dp,
-                        if (a2.isDark) MaterialTheme.colorScheme.outline else a2.brandPrimary
-                    ),
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                    shadowElevation = if (a2.isDark) 0.dp else 2.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        a2.brandDeep,
-                                        a2.brandDark,
-                                        a2.brandPrimary
-                                    )
-                                )
-                            )
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        // Crisp thin brand accent line along top edge
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
 
                         Column(
-                            modifier = Modifier.padding(22.dp),
-                            verticalArrangement = Arrangement.spacedBy(18.dp)
+                            modifier = Modifier.padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
+                            // Top Row: Primary Sales Figure + Compact Exchange Rate Chip
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -263,105 +257,127 @@ fun DashboardScreen(
                             ) {
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(8.dp)
+                                                .size(7.dp)
                                                 .clip(CircleShape)
-                                                .background(a2.brandAccentBright)
+                                                .background(MaterialTheme.colorScheme.primary)
                                         )
                                         Text(
                                             text = if (isCeo) "المبيعات المحققة (النهائية)" else "مبيعاتي المحققة (النهائية)",
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = a2.brandAccentBright,
-                                            fontWeight = FontWeight.SemiBold
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
+
                                     Text(
                                         text = fmtCurrency(realizedSalesBase, normBase),
-                                        style = MaterialTheme.typography.displayMedium,
+                                        style = MaterialTheme.typography.displaySmall,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Text(
-                                        text = "≈ ${fmtNum(realizedSalesSdg)} ج.س  •  ${finalInvoices.size} فاتورة",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = a2.brandAccentBright
-                                    )
-                                    if (!isLifetimeActive && trialDaysLeft != null) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = a2.brandDeep,
-                                            border = BorderStroke(1.dp, a2.brandAccentBright)
-                                        ) {
-                                            Text(
-                                                text = "تجربة مجانية • متبقي $trialDaysLeft يوم",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                            )
-                                        }
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "≈ ${fmtNum(realizedSalesSdg)} ج.س  •  ${finalInvoices.size} فاتورة",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
 
                                 if (isCeo) {
-                                    Spacer(Modifier.width(8.dp))
-
-                                    // Solid Opaque Exchange Rate Badge (CEO only)
+                                    Spacer(Modifier.width(10.dp))
                                     Surface(
-                                        shape = RoundedCornerShape(18.dp),
-                                        color = a2.brandDeep,
-                                        border = BorderStroke(1.dp, a2.brandAccentBright),
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                         modifier = Modifier.graphicsLayer {
                                             scaleX = rateBounce
                                             scaleY = rateBounce
                                         }
                                     ) {
                                         Column(
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(1.dp)
                                         ) {
                                             Text(
                                                 text = if (normBase == CurrencyCodes.EGP) "سعر المصري" else "سعر الدولار",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = a2.brandAccentBright
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                             Text(
                                                 text = fmtNum(activeBaseRate),
                                                 fontFamily = JakartaFontFamily,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                fontSize = 18.sp,
-                                                color = Color.White
+                                                fontSize = 17.sp,
+                                                color = MaterialTheme.colorScheme.onSurface
                                             )
                                             Text(
                                                 text = "ج.س / 1 ${CurrencyCodes.symbol(normBase)}",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = Color.White
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 10.sp
                                             )
                                         }
                                     }
                                 }
                             }
 
-                            // Solid Opaque Realized Profit Ribbon (CEO only)
+                            if (!isLifetimeActive && trialDaysLeft != null) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primary)
+                                        )
+                                        Text(
+                                            text = "تجربة مجانية • متبقي $trialDaysLeft يوم",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Clean Flat Net Profit Strip (CEO only)
                             if (isCeo) {
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = a2.brandDeep,
-                                    border = BorderStroke(1.dp, a2.brandBright)
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
@@ -372,14 +388,14 @@ fun DashboardScreen(
                                             Box(
                                                 modifier = Modifier
                                                     .size(34.dp)
-                                                    .clip(CircleShape)
-                                                    .background(a2.brandPrimary),
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(MaterialTheme.colorScheme.primaryContainer),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.TrendingUp,
                                                     contentDescription = "صافي الربح",
-                                                    tint = Color.White,
+                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                             }
@@ -387,7 +403,7 @@ fun DashboardScreen(
                                                 text = "صافي ربح المبيعات",
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color.White
+                                                color = MaterialTheme.colorScheme.onSurface
                                             )
                                         }
                                         Column(horizontalAlignment = Alignment.End) {
@@ -395,84 +411,90 @@ fun DashboardScreen(
                                                 text = fmtCurrency(realizedProfitBase, normBase),
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                color = Color.White
+                                                color = MaterialTheme.colorScheme.onSurface
                                             )
                                             Text(
                                                 text = "≈ ${fmtNum(realizedProfitSdg)} ج.س",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = a2.brandAccentBright
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }
                                 }
                             }
 
-                            // Expressive Pill Primary Action Buttons
+                            // Strictly Equal, Balanced Primary & Secondary Invoice Buttons
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 val newSaleInteraction = remember { MutableInteractionSource() }
                                 val proformaInteraction = remember { MutableInteractionSource() }
+                                val btnShape = RoundedCornerShape(16.dp)
+
                                 Button(
                                     onClick = onStartNewSale,
                                     interactionSource = newSaleInteraction,
                                     modifier = Modifier
-                                        .weight(1.15f)
-                                        .height(54.dp)
-                                        .livePressScale(newSaleInteraction, 0.94f)
+                                        .weight(1f)
+                                        .height(52.dp)
+                                        .livePressScale(newSaleInteraction, 0.96f)
                                         .testTag("dashboard_quick_sale_button"),
-                                    shape = CircleShape,
+                                    shape = btnShape,
+                                    contentPadding = PaddingValues(horizontal = 10.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = a2.brandAccentBright,
-                                        contentColor = a2.onBrandAccentContainer
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
                                     ),
-                                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp)
+                                    elevation = ButtonDefaults.buttonElevation(
+                                        defaultElevation = 0.dp,
+                                        pressedElevation = 0.dp
+                                    )
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.AddShoppingCart,
                                         contentDescription = "فاتورة جديدة",
-                                        modifier = Modifier.size(19.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
-                                    Spacer(Modifier.width(7.dp))
-                                    Text("فاتورة جديدة", fontWeight = FontWeight.ExtraBold)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "فاتورة جديدة",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
 
-                                Surface(
+                                FilledTonalButton(
+                                    onClick = onStartProformaInvoice,
+                                    interactionSource = proformaInteraction,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(54.dp)
-                                        .livePressScale(proformaInteraction, 0.94f)
-                                        .clip(CircleShape)
-                                        .clickable(
-                                            interactionSource = proformaInteraction,
-                                            indication = androidx.compose.material3.ripple(),
-                                            onClick = onStartProformaInvoice
-                                        )
+                                        .height(52.dp)
+                                        .livePressScale(proformaInteraction, 0.96f)
                                         .testTag("dashboard_proforma_button"),
-                                    shape = CircleShape,
-                                    color = a2.brandDeep,
-                                    border = BorderStroke(1.dp, Color.White)
+                                    shape = btnShape,
+                                    contentPadding = PaddingValues(horizontal = 10.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxSize(),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Description,
-                                            contentDescription = "فاتورة مبدئية",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = "فاتورة مبدئية",
-                                            color = Color.White,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Default.Description,
+                                        contentDescription = "فاتورة مبدئية",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "فاتورة مبدئية",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
@@ -559,22 +581,25 @@ fun DashboardScreen(
             // USD Receivables / Credit Ledger Shortcut Card
             item(key = "debts_ledger_shortcut") {
                 val debtInteraction = remember { MutableInteractionSource() }
+                val hasDebt = totalReceivablesUsd > 0.01
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .livePressScale(debtInteraction, 0.96f)
-                        .clip(RoundedCornerShape(24.dp))
+                        .livePressScale(debtInteraction, 0.97f)
+                        .clip(RoundedCornerShape(22.dp))
                         .clickable(
                             interactionSource = debtInteraction,
                             indication = androidx.compose.material3.ripple(),
                             onClick = onOpenDebtsLedger
                         )
                         .testTag("dashboard_debts_ledger_card"),
-                    shape = RoundedCornerShape(24.dp),
-                    color = if (totalReceivablesUsd > 0.01) a2.lowStockBg else expressiveCardColor(),
+                    shape = RoundedCornerShape(22.dp),
+                    color = if (hasDebt) a2.lowStockBg else expressiveCardColor(),
+                    tonalElevation = 0.dp,
+                    shadowElevation = if (a2.isDark) 0.dp else 1.dp,
                     border = BorderStroke(
                         1.dp,
-                        if (totalReceivablesUsd > 0.01) a2.lowStockFg.copy(alpha = 0.42f)
+                        if (hasDebt) a2.lowStockFg.copy(alpha = 0.55f)
                         else MaterialTheme.colorScheme.outlineVariant
                     )
                 ) {
@@ -591,14 +616,14 @@ fun DashboardScreen(
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .clip(RoundedCornerShape(15.dp))
-                                    .background(if (totalReceivablesUsd > 0.01) a2.lowStockFg.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primaryContainer),
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (hasDebt) a2.lowStockFg.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerLow),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.AccountBalanceWallet,
                                     contentDescription = "دفتر الديون والآجل",
-                                    tint = if (totalReceivablesUsd > 0.01) a2.lowStockFg else MaterialTheme.colorScheme.primary
+                                    tint = if (hasDebt) a2.lowStockFg else MaterialTheme.colorScheme.primary
                                 )
                             }
                             Column {
@@ -606,7 +631,7 @@ fun DashboardScreen(
                                     text = "الديون والآجل (${CurrencyCodes.shortLabelAr(normBase)})",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (totalReceivablesUsd > 0.01) a2.lowStockFg else MaterialTheme.colorScheme.onSurface
+                                    color = if (hasDebt) a2.lowStockFg else MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = if (debtorsCount > 0) {
@@ -615,20 +640,21 @@ fun DashboardScreen(
                                         "اضغط لتسجيل الدفعات أو تذكير العيادات عبر واتساب"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (totalReceivablesUsd > 0.01) a2.lowStockFg else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (hasDebt) a2.lowStockFg else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                         Spacer(Modifier.width(8.dp))
                         Surface(
                             shape = CircleShape,
-                            color = if (totalReceivablesUsd > 0.01) a2.lowStockFg else MaterialTheme.colorScheme.primaryContainer
+                            color = if (hasDebt) a2.lowStockFg else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = if (hasDebt) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Text(
                                 text = fmtCurrency(totalReceivablesBase, normBase),
                                 fontFamily = JakartaFontFamily,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (totalReceivablesUsd > 0.01) Color.White else MaterialTheme.colorScheme.onPrimaryContainer,
+                                color = if (hasDebt) Color.White else MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                             )
                         }
@@ -711,7 +737,7 @@ fun DashboardScreen(
                 }
             }
 
-            // CEO Quick Controls: Team Invite Code & Deleted Invoices Archive
+            // CEO Quick Controls: Team Invite Code & Deleted Invoices Archive (Harmonized Opaque Pair)
             if (isCeo && inviteCode.isNotBlank()) {
                 item(key = "ceo_team_archive_row") {
                     Row(
@@ -721,30 +747,35 @@ fun DashboardScreen(
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(22.dp))
+                                .clip(RoundedCornerShape(20.dp))
                                 .clickable(onClick = onOpenTeam)
                                 .testTag("dashboard_team_button"),
-                            shape = RoundedCornerShape(22.dp),
-                            color = a2.proformaBg,
-                            shadowElevation = 1.dp,
-                            border = BorderStroke(1.dp, a2.proformaAccent.copy(alpha = 0.65f))
+                            shape = RoundedCornerShape(20.dp),
+                            color = expressiveCardColor(),
+                            tonalElevation = 0.dp,
+                            shadowElevation = if (a2.isDark) 0.dp else 1.dp,
+                            border = expressiveCardBorder()
                         ) {
                             Column(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
                                     text = "الإدارة • $teamCount أدمن",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = a2.proformaFg
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "كود: $inviteCode",
                                     fontFamily = JakartaFontFamily,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 14.sp,
-                                    color = a2.proformaFg
+                                    fontSize = 15.sp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -752,31 +783,36 @@ fun DashboardScreen(
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(22.dp))
+                                .clip(RoundedCornerShape(20.dp))
                                 .clickable(onClick = onViewArchivedInvoices)
                                 .testTag("dashboard_archive_button"),
-                            shape = RoundedCornerShape(22.dp),
+                            shape = RoundedCornerShape(20.dp),
                             color = if (archivedCount > 0) a2.outOfStockBg else expressiveCardColor(),
-                            shadowElevation = 1.dp,
+                            tonalElevation = 0.dp,
+                            shadowElevation = if (a2.isDark) 0.dp else 1.dp,
                             border = if (archivedCount > 0) {
                                 BorderStroke(1.dp, a2.outOfStockFg.copy(alpha = 0.55f))
                             } else expressiveCardBorder()
                         ) {
                             Column(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
                                     text = "أرشيف المحذوفات",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (archivedCount > 0) a2.outOfStockFg else MaterialTheme.colorScheme.onSurface
+                                    color = if (archivedCount > 0) a2.outOfStockFg else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "$archivedCount فاتورة محفوظة",
                                     style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (archivedCount > 0) a2.outOfStockFg else MaterialTheme.colorScheme.onSurfaceVariant
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (archivedCount > 0) a2.outOfStockFg else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }

@@ -401,28 +401,15 @@ fun A2DentalCloudRootApp(
                 contentWindowInsets = WindowInsets.safeDrawing,
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 topBar = {
+                    val headerBg = if (a2.isDark) MaterialTheme.colorScheme.surface else a2.brandDeep
+                    val headerFg = if (a2.isDark) MaterialTheme.colorScheme.onSurface else Color.White
+                    val headerSubFg = if (a2.isDark) MaterialTheme.colorScheme.onSurfaceVariant else a2.brandAccentBright
+                    val headerBorder = if (a2.isDark) MaterialTheme.colorScheme.outlineVariant else a2.brandPrimary
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(a2.brandDeep, a2.brandDark, a2.brandPrimary, a2.brandBright)
-                                )
-                            )
+                            .background(headerBg)
                     ) {
-                        // Subtle atmospheric accent & light blooms inside the header
-                        Canvas(modifier = Modifier.matchParentSize()) {
-                            drawCircle(
-                                color = a2.brandAccentBright.copy(alpha = 0.16f),
-                                radius = size.maxDimension * 0.36f,
-                                center = Offset(size.width * 0.08f, size.height * 0.25f)
-                            )
-                            drawCircle(
-                                color = Color.White.copy(alpha = 0.07f),
-                                radius = size.maxDimension * 0.28f,
-                                center = Offset(size.width * 0.88f, size.height * 0.85f)
-                            )
-                        }
                         Column {
                             TopAppBar(
                                 navigationIcon = {
@@ -434,7 +421,7 @@ fun A2DentalCloudRootApp(
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                                 contentDescription = "رجوع",
-                                                tint = Color.White
+                                                tint = headerFg
                                             )
                                         }
                                     }
@@ -450,7 +437,7 @@ fun A2DentalCloudRootApp(
                                                 },
                                                 style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color.White,
+                                                color = headerFg,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -461,7 +448,7 @@ fun A2DentalCloudRootApp(
                                                     "يُخصم تلقائياً من المخزون عند الحفظ"
                                                 },
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = a2.brandAccentBright,
+                                                color = headerSubFg,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -478,8 +465,9 @@ fun A2DentalCloudRootApp(
                                             CompanyLogoBadge(
                                                 logoDataUrl = state.logoDataUrl,
                                                 companyName = state.companyName,
-                                                width = 56.dp,
-                                                height = 36.dp
+                                                width = 52.dp,
+                                                height = 34.dp,
+                                                borderColor = headerBorder
                                             )
                                             Spacer(Modifier.width(10.dp))
                                             Column {
@@ -491,27 +479,27 @@ fun A2DentalCloudRootApp(
                                                         text = state.companyName.ifBlank { "شركة مستلزمات الأسنان" },
                                                         style = MaterialTheme.typography.titleSmall,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = Color.White,
+                                                        color = headerFg,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                     Icon(
                                                         imageVector = Icons.Default.ArrowDropDown,
                                                         contentDescription = "تبديل الشركة",
-                                                        tint = a2.brandAccentBright,
+                                                        tint = headerSubFg,
                                                         modifier = Modifier.size(18.dp)
                                                     )
                                                 }
                                                 Surface(
                                                     shape = CircleShape,
-                                                    color = a2.brandAccentBright
+                                                    color = if (a2.isDark) MaterialTheme.colorScheme.surfaceContainerHigh else a2.brandAccentBright
                                                 ) {
                                                     Text(
                                                         text = "إدارة • Admin",
                                                         style = MaterialTheme.typography.labelSmall,
-                                                        fontWeight = FontWeight.ExtraBold,
+                                                        fontWeight = FontWeight.Bold,
                                                         fontSize = 10.sp,
-                                                        color = a2.onBrandAccentContainer,
+                                                        color = if (a2.isDark) MaterialTheme.colorScheme.onSurfaceVariant else a2.onBrandAccentContainer,
                                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp)
                                                     )
                                                 }
@@ -540,30 +528,31 @@ fun A2DentalCloudRootApp(
                                             Icon(
                                                 imageVector = Icons.Default.Settings,
                                                 contentDescription = "الإعدادات",
-                                                tint = Color.White
+                                                tint = headerFg
                                             )
                                         }
                                     }
                                 },
                                 colors = TopAppBarDefaults.topAppBarColors(
                                     containerColor = Color.Transparent,
-                                    titleContentColor = Color.White
+                                    titleContentColor = headerFg
                                 )
                             )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(2.dp)
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            colors = listOf(
-                                                a2.brandAccentBright.copy(alpha = 0.12f),
-                                                a2.brandAccentBright.copy(alpha = 0.92f),
-                                                a2.brandAccentBright.copy(alpha = 0.12f)
-                                            )
-                                        )
-                                    )
-                            )
+                            if (a2.isDark) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(1.dp)
+                                        .background(MaterialTheme.colorScheme.outlineVariant)
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(2.dp)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                            }
                             if (!state.isOnline || state.hasPendingWrites) {
                                 Surface(
                                     color = if (!state.isOnline) Color(0xFF7A3E00) else Color(0xFF005A52),
