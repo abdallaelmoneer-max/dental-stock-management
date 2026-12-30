@@ -31,13 +31,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AddBusiness
+import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CurrencyExchange
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
@@ -84,10 +87,22 @@ import com.example.ui.theme.JakartaFontFamily
 import com.example.ui.theme.LocalA2Colors
 import kotlin.math.abs
 
-private enum class SettingsSection {
+enum class AppThemeMode(val prefValue: String, val labelAr: String, val shortLabelAr: String) {
+    SYSTEM("system", "تلقائي (حسب النظام)", "النظام"),
+    LIGHT("light", "الوضع الفاتح", "فاتح"),
+    DARK("dark", "الوضع الداكن", "داكن");
+
+    companion object {
+        fun fromPref(raw: String?): AppThemeMode =
+            entries.firstOrNull { it.prefValue == raw } ?: SYSTEM
+    }
+}
+
+enum class SettingsSection {
     NONE,
     CURRENCY,
     EXPIRY,
+    APPEARANCE,
     ACCOUNT
 }
 
@@ -105,8 +120,12 @@ fun SettingsSheet(
     egpExchangeRate: Double,
     baseCurrency: String,
     expiryAlertDays: Int,
+    themeMode: AppThemeMode,
     inviteCode: String = "",
     isCeo: Boolean = true,
+    initialExpandedSection: SettingsSection = SettingsSection.NONE,
+    onExpandedSectionChange: (SettingsSection) -> Unit = {},
+    onThemeModeChange: (AppThemeMode) -> Unit,
     onUpdateBaseCurrency: (String) -> Unit,
     onUpdateUsdRate: (Double) -> Unit,
     onUpdateEgpRate: (Double) -> Unit,
@@ -122,7 +141,7 @@ fun SettingsSheet(
     val focusManager = LocalFocusManager.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var expandedSection by remember { mutableStateOf(SettingsSection.NONE) }
+    var expandedSection by remember(initialExpandedSection) { mutableStateOf(initialExpandedSection) }
 
     val normBase = CurrencyCodes.normalizeForeign(baseCurrency)
     val isUsdActive = normBase == CurrencyCodes.USD
@@ -153,7 +172,9 @@ fun SettingsSheet(
         .joinToString(" • ")
 
     fun toggleSection(target: SettingsSection) {
-        expandedSection = if (expandedSection == target) SettingsSection.NONE else target
+        val next = if (expandedSection == target) SettingsSection.NONE else target
+        expandedSection = next
+        onExpandedSectionChange(next)
     }
 
     fun submitRate(curr: String, rawText: String, currentVal: Double) {
@@ -171,11 +192,15 @@ fun SettingsSheet(
         focusManager.clearFocus()
     }
 
+    val cardBg = MaterialTheme.colorScheme.surface
+    val panelBg = MaterialTheme.colorScheme.surfaceContainerLow
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = MaterialTheme.colorScheme.background
     ) {
         Column(
             modifier = Modifier
@@ -215,7 +240,7 @@ fun SettingsSheet(
                             text = "الإعدادات",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
                             text = companyName.ifBlank { "DentStock" },
@@ -230,16 +255,20 @@ fun SettingsSheet(
                     onClick = onDismiss,
                     modifier = Modifier.testTag("settings_close_button")
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "إغلاق الإعدادات")
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "إغلاق الإعدادات",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
 
             // Unified Opaque Settings Menu Container
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = Color.White,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shadowElevation = 1.dp,
+                color = cardBg,
+                border = BorderStroke(1.dp, dividerColor),
+                shadowElevation = if (a2.isDark) 0.dp else 1.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -262,7 +291,7 @@ fun SettingsSheet(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .background(panelBg)
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -333,7 +362,7 @@ fun SettingsSheet(
                         }
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    HorizontalDivider(color = dividerColor)
 
                     // 2. Expandable: Expiry Alert Window
                     SettingsAccordionRow(
@@ -354,7 +383,7 @@ fun SettingsSheet(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .background(panelBg)
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -434,10 +463,80 @@ fun SettingsSheet(
                         }
                     }
 
-                    if (isCeo) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    HorizontalDivider(color = dividerColor)
 
-                        // 3. Action Row: Company Customization
+                    // 3. Expandable: Appearance / Theme Mode (Follow System, Light, Dark)
+                    SettingsAccordionRow(
+                        icon = when (themeMode) {
+                            AppThemeMode.SYSTEM -> Icons.Default.BrightnessAuto
+                            AppThemeMode.LIGHT -> Icons.Default.LightMode
+                            AppThemeMode.DARK -> Icons.Default.DarkMode
+                        },
+                        iconBg = MaterialTheme.colorScheme.secondaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        title = "المظهر (الثيم)",
+                        subtitle = themeMode.labelAr,
+                        expanded = expandedSection == SettingsSection.APPEARANCE,
+                        testTag = "settings_row_appearance",
+                        onClick = { toggleSection(SettingsSection.APPEARANCE) }
+                    )
+                    AnimatedVisibility(
+                        visible = expandedSection == SettingsSection.APPEARANCE,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(panelBg)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "اختر «تلقائي» ليتبع التطبيق وضع الجهاز بين الفاتح والداكن تلقائياً.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AppThemeMode.entries.forEach { mode ->
+                                    val selected = themeMode == mode
+                                    LiveFilterChip(
+                                        selected = selected,
+                                        onClick = { onThemeModeChange(mode) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = when (mode) {
+                                                    AppThemeMode.SYSTEM -> Icons.Default.BrightnessAuto
+                                                    AppThemeMode.LIGHT -> Icons.Default.LightMode
+                                                    AppThemeMode.DARK -> Icons.Default.DarkMode
+                                                },
+                                                contentDescription = mode.labelAr,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = mode.shortLabelAr,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_theme_${mode.prefValue}")
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (isCeo) {
+                        HorizontalDivider(color = dividerColor)
+
+                        // 4. Navigation Row: Company Customization (returns straight back to Settings!)
                         SettingsNavigationRow(
                             icon = Icons.Default.Palette,
                             iconBg = MaterialTheme.colorScheme.primaryContainer,
@@ -445,15 +544,12 @@ fun SettingsSheet(
                             title = "تخصيص الشركة",
                             subtitle = "الاسم، الشعار، الألوان، حساب بنكك",
                             testTag = "settings_open_branding_button",
-                            onClick = {
-                                onDismiss()
-                                onOpenBranding()
-                            }
+                            onClick = onOpenBranding
                         )
 
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        HorizontalDivider(color = dividerColor)
 
-                        // 4. Action Row: Team & Invite Code
+                        // 5. Navigation Row: Team & Invite Code (returns straight back to Settings!)
                         SettingsNavigationRow(
                             icon = Icons.Default.Groups,
                             iconBg = a2.proformaBg,
@@ -461,16 +557,13 @@ fun SettingsSheet(
                             title = "الفريق وكود الدعوة",
                             subtitle = if (inviteCode.isNotBlank()) "كود الدعوة: $inviteCode" else "إدارة الأدمنز والأعضاء",
                             testTag = "settings_open_team_button",
-                            onClick = {
-                                onDismiss()
-                                onOpenTeam()
-                            }
+                            onClick = onOpenTeam
                         )
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    HorizontalDivider(color = dividerColor)
 
-                    // 5. Expandable: Account & Branches
+                    // 6. Expandable: Account & Branches
                     SettingsAccordionRow(
                         icon = if (isOwner) Icons.Default.VerifiedUser else Icons.Default.Person,
                         iconBg = MaterialTheme.colorScheme.secondaryContainer,
@@ -489,7 +582,7 @@ fun SettingsSheet(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .background(panelBg)
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -530,7 +623,7 @@ fun SettingsSheet(
                             }
 
                             if (companies.size > 1) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                HorizontalDivider(color = dividerColor)
                                 Text(
                                     text = "شركاتك وفروعك (${companies.size})",
                                     style = MaterialTheme.typography.labelMedium,
@@ -540,10 +633,10 @@ fun SettingsSheet(
                                     val selected = cmp.companyId == activeCompanyId
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
-                                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.White,
+                                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else cardBg,
                                         border = BorderStroke(
                                             width = if (selected) 1.4.dp else 1.dp,
-                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                            color = if (selected) MaterialTheme.colorScheme.primary else dividerColor
                                         ),
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -564,6 +657,7 @@ fun SettingsSheet(
                                                 text = cmp.companyName,
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.Bold,
+                                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f)
@@ -618,10 +712,10 @@ fun SettingsSheet(
                 },
                 shape = CircleShape,
                 colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = Color.White,
+                    containerColor = cardBg,
                     contentColor = a2.outOfStockFg
                 ),
-                border = BorderStroke(1.dp, a2.outOfStockFg.copy(alpha = 0.55f)),
+                border = BorderStroke(1.dp, a2.outOfStockFg.copy(alpha = 0.65f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
@@ -642,7 +736,7 @@ fun SettingsSheet(
         AlertDialog(
             onDismissRequest = { pendingRateConfirm = null },
             shape = RoundedCornerShape(24.dp),
-            containerColor = Color.White,
+            containerColor = cardBg,
             title = { Text("تأكيد تغيير سعر الصرف", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
@@ -807,7 +901,7 @@ private fun SettingsRateBox(
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = Color.White,
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             width = if (isActive) 1.5.dp else 1.dp,
             color = if (isActive) {

@@ -134,9 +134,10 @@ fun MonthlySalesChartCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("dashboard_monthly_chart_card"),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(24.dp),
         color = expressiveCardColor(),
-        tonalElevation = if (a2.isDark) 2.dp else 1.dp,
+        tonalElevation = 0.dp,
+        shadowElevation = if (a2.isDark) 0.dp else 1.dp,
         border = expressiveCardBorder()
     ) {
         Column(

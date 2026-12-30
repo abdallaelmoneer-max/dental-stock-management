@@ -130,6 +130,10 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
+import android.content.Context
+import androidx.compose.foundation.isSystemInDarkTheme
+import com.example.ui.screens.AppThemeMode
+import com.example.ui.screens.SettingsSection
 import com.example.ui.screens.SettingsSheet
 import kotlinx.coroutines.launch
 
@@ -143,9 +147,36 @@ class MainActivity : ComponentActivity() {
         val cloudRepository = CloudA2Repository(applicationContext)
         val connectivityObserver = ConnectivityObserver(applicationContext)
 
+        val themePrefs = applicationContext.getSharedPreferences("dentstock_ui_prefs", Context.MODE_PRIVATE)
+
         setContent {
+            var themeMode by remember {
+                mutableStateOf(AppThemeMode.fromPref(themePrefs.getString("theme_mode", AppThemeMode.SYSTEM.prefValue)))
+            }
+            val systemDark = isSystemInDarkTheme()
+            val isDarkTheme = when (themeMode) {
+                AppThemeMode.SYSTEM -> systemDark
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.DARK -> true
+            }
+            val onThemeModeChange: (AppThemeMode) -> Unit = { nextMode ->
+                themeMode = nextMode
+                themePrefs.edit().putString("theme_mode", nextMode.prefValue).apply()
+            }
+
+            LaunchedEffect(isDarkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+                    navigationBarStyle = if (isDarkTheme) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    }
+                )
+            }
+
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                A2DentalTheme(darkTheme = false) {
+                A2DentalTheme(darkTheme = isDarkTheme) {
                     val activityContext = LocalContext.current
                     val sessionVm: CloudSessionViewModel = viewModel(
                         factory = CloudSessionViewModel.provideFactory(
@@ -248,7 +279,7 @@ class MainActivity : ComponentActivity() {
                                 )
                                 val wsState by workspaceVm.uiState.collectAsStateWithLifecycle()
                                 A2DentalTheme(
-                                    darkTheme = false,
+                                    darkTheme = isDarkTheme,
                                     primaryColorHex = wsState.primaryColorHex,
                                     accentColorHex = wsState.accentColorHex
                                 ) {
@@ -258,6 +289,8 @@ class MainActivity : ComponentActivity() {
                                         activeCompany = activeCompany,
                                         userEmail = user.email.orEmpty(),
                                         canCreateNewCompany = session.canCreateNewCompany,
+                                        themeMode = themeMode,
+                                        onThemeModeChange = onThemeModeChange,
                                         onSelectCompany = sessionVm::selectCompany,
                                         onAddOrJoinCompany = sessionVm::openAddCompanyOnboarding,
                                         onSignOut = { sessionVm.signOut(activityContext) }
@@ -294,6 +327,8 @@ fun A2DentalCloudRootApp(
     activeCompany: UserCompanyMembership,
     userEmail: String,
     canCreateNewCompany: Boolean = true,
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    onThemeModeChange: (AppThemeMode) -> Unit = {},
     onSelectCompany: (String) -> Unit,
     onAddOrJoinCompany: () -> Unit,
     onSignOut: () -> Unit
@@ -306,6 +341,8 @@ fun A2DentalCloudRootApp(
     var showTeamSheet by remember { mutableStateOf(false) }
     var showBrandingSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var returnToSettings by remember { mutableStateOf(false) }
+    var lastSettingsSection by remember { mutableStateOf(SettingsSection.NONE) }
     var showDebtsSheet by remember { mutableStateOf(false) }
     var showFounderConsole by remember { mutableStateOf(false) }
     val a2 = LocalA2Colors.current
@@ -582,10 +619,10 @@ fun A2DentalCloudRootApp(
                 ) {
                     if (useNavRail && !isNewSaleScreen) {
                         Surface(
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            shadowElevation = 2.dp,
+                            shadowElevation = if (a2.isDark) 0.dp else 2.dp,
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .padding(vertical = 12.dp, horizontal = 8.dp)
@@ -796,8 +833,15 @@ fun A2DentalCloudRootApp(
                     currentAccentHex = state.accentColorHex,
                     currentBankakAccountNumber = state.bankakAccountNumber,
                     currentBankakAccountName = state.bankakAccountName,
+                    showBackButton = returnToSettings,
                     onSave = viewModel::updateCompanyBranding,
-                    onDismiss = { showBrandingSheet = false }
+                    onDismiss = {
+                        showBrandingSheet = false
+                        if (returnToSettings) {
+                            returnToSettings = false
+                            showSettingsSheet = true
+                        }
+                    }
                 )
             }
 
@@ -814,18 +858,35 @@ fun A2DentalCloudRootApp(
                     egpExchangeRate = state.egpExchangeRate,
                     baseCurrency = state.baseCurrency,
                     expiryAlertDays = state.expiryAlertDays,
+                    themeMode = themeMode,
                     inviteCode = state.inviteCode,
                     isCeo = state.isCeo,
+                    initialExpandedSection = lastSettingsSection,
+                    onExpandedSectionChange = { lastSettingsSection = it },
+                    onThemeModeChange = onThemeModeChange,
                     onUpdateBaseCurrency = viewModel::updateBaseCurrency,
                     onUpdateUsdRate = viewModel::updateExchangeRate,
                     onUpdateEgpRate = viewModel::updateEgpExchangeRate,
                     onUpdateExpiryAlertDays = viewModel::updateExpiryAlertDays,
-                    onOpenBranding = { showBrandingSheet = true },
-                    onOpenTeam = { showTeamSheet = true },
+                    onOpenBranding = {
+                        returnToSettings = true
+                        showSettingsSheet = false
+                        showBrandingSheet = true
+                    },
+                    onOpenTeam = {
+                        returnToSettings = true
+                        showSettingsSheet = false
+                        showTeamSheet = true
+                    },
                     onSelectCompany = onSelectCompany,
                     onAddOrJoinCompany = onAddOrJoinCompany,
                     onSignOut = onSignOut,
-                    onDismiss = { showSettingsSheet = false }
+                    onDismiss = {
+                        showSettingsSheet = false
+                        if (!returnToSettings) {
+                            lastSettingsSection = SettingsSection.NONE
+                        }
+                    }
                 )
             }
 
@@ -839,12 +900,19 @@ fun A2DentalCloudRootApp(
                     activeInvoices = state.invoices,
                     founderUid = state.founderUid,
                     isFounder = state.isFounder,
+                    showBackButton = returnToSettings,
                     onToggleInviteActive = viewModel::toggleInviteCodeActive,
                     onToggleMemberActive = viewModel::setMemberActive,
                     onMessage = { msg ->
                         coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
                     },
-                    onDismiss = { showTeamSheet = false }
+                    onDismiss = {
+                        showTeamSheet = false
+                        if (returnToSettings) {
+                            returnToSettings = false
+                            showSettingsSheet = true
+                        }
+                    }
                 )
             }
 
@@ -902,16 +970,12 @@ private fun ExpressiveFloatingNavBar(
                 .fillMaxWidth()
                 .widthIn(max = 440.dp),
             shape = CircleShape,
-            color = if (a2.isDark) {
-                MaterialTheme.colorScheme.surfaceContainer
-            } else {
-                Color.White
-            },
-            shadowElevation = if (a2.isDark) 6.dp else 10.dp,
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = if (a2.isDark) 4.dp else 8.dp,
             border = BorderStroke(
                 width = 1.dp,
                 color = if (a2.isDark) {
-                    Color.White.copy(alpha = 0.14f)
+                    MaterialTheme.colorScheme.outline
                 } else {
                     MaterialTheme.colorScheme.outlineVariant
                 }

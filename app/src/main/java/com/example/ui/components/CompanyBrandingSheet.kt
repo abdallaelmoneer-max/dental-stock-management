@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AddToHomeScreen
@@ -555,6 +556,7 @@ fun CompanyBrandingSheet(
     currentAccentHex: String,
     currentBankakAccountNumber: String = "",
     currentBankakAccountName: String = "",
+    showBackButton: Boolean = false,
     onSave: (
         newName: String,
         logoDataUrl: String,
@@ -567,6 +569,7 @@ fun CompanyBrandingSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val parentIsDark = LocalA2Colors.current.isDark
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var name by remember(currentName) { mutableStateOf(currentName) }
     var logoDataUrl by remember(currentLogoDataUrl) { mutableStateOf(currentLogoDataUrl) }
@@ -592,9 +595,11 @@ fun CompanyBrandingSheet(
     ModalBottomSheet(
         onDismissRequest = { if (!isSaving) onDismiss() },
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surface
     ) {
         A2DentalTheme(
+            darkTheme = parentIsDark,
             primaryColorHex = primaryHex,
             accentColorHex = accentHex
         ) {
@@ -610,6 +615,17 @@ fun CompanyBrandingSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    if (showBackButton) {
+                        LiveIconButton(
+                            onClick = { if (!isSaving) onDismiss() },
+                            modifier = Modifier.testTag("branding_back_to_settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "رجوع للإعدادات"
+                            )
+                        }
+                    }
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.primaryContainer,

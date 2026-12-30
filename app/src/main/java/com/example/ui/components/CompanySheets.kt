@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AddBusiness
 import androidx.compose.material.icons.filled.Business
@@ -260,6 +261,7 @@ fun CeoTeamSheet(
     activeInvoices: List<Invoice>,
     founderUid: String = "",
     isFounder: Boolean = true,
+    showBackButton: Boolean = false,
     onToggleInviteActive: (Boolean) -> Unit,
     onToggleMemberActive: (CompanyMember, Boolean) -> Unit,
     onMessage: (String) -> Unit,
@@ -272,7 +274,8 @@ fun CeoTeamSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier
@@ -285,6 +288,17 @@ fun CeoTeamSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (showBackButton) {
+                    LiveIconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("team_back_to_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "رجوع للإعدادات"
+                        )
+                    }
+                }
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = a2.proformaBg,
@@ -316,8 +330,8 @@ fun CeoTeamSheet(
             // Invite Code Card
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = a2.proformaBg.copy(alpha = 0.72f),
-                border = BorderStroke(1.dp, a2.brandAccentBright.copy(alpha = 0.85f)),
+                color = a2.proformaBg,
+                border = BorderStroke(1.dp, a2.proformaAccent),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(

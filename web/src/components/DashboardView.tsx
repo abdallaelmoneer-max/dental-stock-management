@@ -177,23 +177,23 @@ export function DashboardView({
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 pb-28 md:p-6 md:pb-8">
       {/* Hero Financial Summary Card */}
-      <div className="a2-header-gradient relative overflow-hidden rounded-[28px] border border-[#00A9CE]/40 p-5 text-white shadow-lg md:p-7">
+      <div className="a2-header-gradient overflow-hidden rounded-[24px] border border-[#008B74] p-5 text-white shadow-md md:p-7">
         <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-bold backdrop-blur-xs">
+              <span className="rounded-full border border-[#2a4a5e] bg-[#081722] px-3 py-1 text-xs font-bold text-[#e6f3f6]">
                 صافي المبيعات ({finalInvoices.length} فاتورة نهائية)
               </span>
-              <span className="rounded-full bg-[#00A9CE]/25 px-3 py-1 text-xs font-bold text-[#DFF7FC]">
+              <span className="rounded-full border border-[#00a9ce] bg-[#081722] px-3 py-1 text-xs font-bold text-[#dff7fc]">
                 1 {refSymbol} = {fmtNum(activeRate)} ج.س
               </span>
               {licenseRecord?.status === LicenseStatus.TRIAL && (
-                <span className="rounded-full bg-[#FFCA6B]/25 px-3 py-1 text-xs font-extrabold text-[#FFE5AC]">
+                <span className="rounded-full border border-[#ffca6b] bg-[#362506] px-3 py-1 text-xs font-extrabold text-[#ffe5ac]">
                   تجريبي: {trialDays} يوم متبقي
                 </span>
               )}
               {licenseRecord?.status === LicenseStatus.ACTIVE && (
-                <span className="rounded-full bg-[#2FD1B4]/25 px-3 py-1 text-xs font-extrabold text-[#C7F7ED]">
+                <span className="rounded-full border border-[#2fd1b4] bg-[#083029] px-3 py-1 text-xs font-extrabold text-[#c7f7ed]">
                   ترخيص مفعّل مدى الحياة
                 </span>
               )}
@@ -201,21 +201,21 @@ export function DashboardView({
             <p className="text-3xl font-extrabold tracking-tight md:text-4xl">
               {fmtCurrency(totalSalesRef, baseCurrency)}
             </p>
-            <p className="text-xs font-semibold text-white/80">
+            <p className="text-xs font-semibold text-[#c6e4ea]">
               المعادل بسعر اليوم: {fmtNum(totalSalesRef * activeRate)} ج.س
             </p>
           </div>
 
           <div className="flex flex-col gap-2.5 sm:flex-row md:flex-col md:min-w-[240px]">
-            <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur-xs">
-              <div className="flex items-center gap-2 text-xs text-[#9EF0E0]">
+            <div className="rounded-2xl border border-[#245a5a] bg-[#071822] px-4 py-3">
+              <div className="flex items-center gap-2 text-xs text-[#9ef0e0]">
                 <TrendingUp className="h-4 w-4" />
                 <span className="font-bold">صافي الربح المحقق</span>
               </div>
-              <p className="mt-1 text-xl font-extrabold">
+              <p className="mt-1 text-xl font-extrabold text-white">
                 {fmtCurrency(totalProfitRef, baseCurrency)}
               </p>
-              <p className="text-[11px] text-white/75">
+              <p className="text-[11px] font-semibold text-[#b9dce3]">
                 ≈ {fmtNum(totalProfitRef * activeRate)} ج.س
               </p>
             </div>
@@ -227,7 +227,7 @@ export function DashboardView({
           <button
             type="button"
             onClick={onStartNewSale}
-            className="press-spring flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-white px-5 text-sm font-extrabold text-[#0B1C2C] shadow-sm cursor-pointer"
+            className="press-spring flex min-h-[50px] items-center justify-center gap-2 rounded-full bg-white px-5 text-sm font-extrabold text-[#0b1c2c] shadow-sm cursor-pointer"
           >
             <ShoppingCart className="h-4 w-4" />
             <span>فاتورة مبيعات جديدة</span>
@@ -235,16 +235,16 @@ export function DashboardView({
           <button
             type="button"
             onClick={onStartProforma}
-            className="press-spring flex min-h-[52px] items-center justify-center gap-2 rounded-full border border-[#00A9CE]/70 bg-[#00A9CE]/20 px-5 text-sm font-extrabold text-[#E8F9FD] cursor-pointer"
+            className="press-spring flex min-h-[50px] items-center justify-center gap-2 rounded-full border border-[#5ad2eb] bg-[#071822] px-5 text-sm font-extrabold text-white cursor-pointer"
           >
-            <FilePlus2 className="h-4 w-4" />
+            <FilePlus2 className="h-4 w-4 text-[#7fe0f5]" />
             <span>فاتورة مبدئية (عرض سعر)</span>
           </button>
           {cartItemCount > 0 && (
             <button
               type="button"
               onClick={onResumeCart}
-              className="press-spring flex min-h-[52px] items-center justify-center gap-2 rounded-full border border-white/30 bg-white/15 px-5 text-sm font-bold text-white cursor-pointer sm:col-span-2 lg:col-span-1"
+              className="press-spring flex min-h-[50px] items-center justify-center gap-2 rounded-full border border-white bg-[#0e3142] px-5 text-sm font-bold text-white cursor-pointer sm:col-span-2 lg:col-span-1"
             >
               <span>
                 استكمال السلة ({cartItemCount}{" "}
@@ -392,7 +392,10 @@ export function DashboardView({
           }
         >
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white">
+            <div
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+              style={{ background: "var(--bg-card)" }}
+            >
               <CalendarClock className="h-5 w-5" />
             </div>
             <div>

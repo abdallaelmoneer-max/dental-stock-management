@@ -63,9 +63,26 @@ import {
 import { CustomerDebtsModal } from "./components/CustomerDebtsModal";
 import { TrialLockView } from "./components/TrialLockView";
 import { FounderConsoleModal } from "./components/FounderConsoleModal";
-import { SettingsModal } from "./components/SettingsModal";
+import {
+  SettingsModal,
+  type SettingsSection,
+  type ThemeMode,
+} from "./components/SettingsModal";
 
 const activeCompanyKeyFor = (uid: string) => `dentstock_active_company_${uid}`;
+const THEME_MODE_KEY = "dentstock_web_theme_mode";
+
+function readInitialThemeMode(): ThemeMode {
+  try {
+    const saved = localStorage.getItem(THEME_MODE_KEY);
+    if (saved === "light" || saved === "dark" || saved === "system") {
+      return saved;
+    }
+  } catch {
+    // ignore
+  }
+  return "system";
+}
 
 export default function App() {
   const [checkingAuth, setCheckingAuth] = useState(isFirebaseConfigured);
@@ -101,9 +118,38 @@ export default function App() {
     []
   );
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = "light";
+  const [themeMode, setThemeMode] = useState<ThemeMode>(readInitialThemeMode);
+  const handleThemeModeChange = useCallback((mode: ThemeMode) => {
+    setThemeMode(mode);
+    try {
+      localStorage.setItem(THEME_MODE_KEY, mode);
+    } catch {
+      // ignore
+    }
   }, []);
+
+  useEffect(() => {
+    const apply = (mode: ThemeMode) => {
+      if (mode === "system") {
+        const prefersDark =
+          typeof window !== "undefined" &&
+          window.matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme = prefersDark ? "dark" : "light";
+      } else {
+        document.documentElement.dataset.theme = mode;
+      }
+    };
+    apply(themeMode);
+    if (themeMode !== "system" || typeof window === "undefined") return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const listener = () => apply("system");
+    if (typeof mq.addEventListener === "function") {
+      mq.addEventListener("change", listener);
+      return () => mq.removeEventListener("change", listener);
+    }
+    mq.addListener(listener);
+    return () => mq.removeListener(listener);
+  }, [themeMode]);
 
   useEffect(() => {
     if (!auth) {
@@ -369,6 +415,8 @@ export default function App() {
         companies={companies}
         activeCompany={activeCompany}
         canCreateNewCompany={canCreateNewCompany}
+        themeMode={themeMode}
+        onThemeModeChange={handleThemeModeChange}
         onSelectCompany={handleSelectCompany}
         onAddOrJoinCompany={() => {
           setOnboardingError(null);
@@ -413,6 +461,8 @@ function WorkspaceShell({
   companies,
   activeCompany,
   canCreateNewCompany,
+  themeMode,
+  onThemeModeChange,
   onSelectCompany,
   onAddOrJoinCompany,
   onSignOut,
@@ -424,6 +474,8 @@ function WorkspaceShell({
   companies: UserCompanyMembership[];
   activeCompany: UserCompanyMembership;
   canCreateNewCompany: boolean;
+  themeMode: ThemeMode;
+  onThemeModeChange: (mode: ThemeMode) => void;
   onSelectCompany: (id: string) => void;
   onAddOrJoinCompany: () => void;
   onSignOut: () => void;
@@ -442,6 +494,9 @@ function WorkspaceShell({
 
   const [showSwitcher, setShowSwitcher] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [returnToSettings, setReturnToSettings] = useState(false);
+  const [lastSettingsSection, setLastSettingsSection] =
+    useState<SettingsSection>("NONE");
   const [showCompanySettings, setShowCompanySettings] = useState(false);
   const [showTeam, setShowTeam] = useState(false);
   const [showDebts, setShowDebts] = useState(false);
@@ -805,16 +860,32 @@ function WorkspaceShell({
           exchangeRate={ws.exchangeRate}
           egpExchangeRate={ws.egpExchangeRate}
           expiryAlertDays={ws.expiryAlertDays}
+          themeMode={themeMode}
+          initialExpandedSection={lastSettingsSection}
+          onExpandedSectionChange={setLastSettingsSection}
+          onThemeModeChange={onThemeModeChange}
           onUpdateBaseCurrency={ws.updateBaseCurrency}
           onUpdateUsdRate={ws.updateExchangeRate}
           onUpdateEgpRate={ws.updateEgpExchangeRate}
           onUpdateExpiryAlertDays={ws.updateExpiryAlertDays}
-          onOpenCompanySettings={() => setShowCompanySettings(true)}
-          onOpenTeam={() => setShowTeam(true)}
+          onOpenCompanySettings={() => {
+            setReturnToSettings(true);
+            setShowSettings(false);
+            setShowCompanySettings(true);
+          }}
+          onOpenTeam={() => {
+            setReturnToSettings(true);
+            setShowSettings(false);
+            setShowTeam(true);
+          }}
           onSelectCompany={onSelectCompany}
           onAddOrJoinCompany={onAddOrJoinCompany}
           onSignOut={onSignOut}
-          onClose={() => setShowSettings(false)}
+          onClose={() => {
+            setShowSettings(false);
+            setReturnToSettings(false);
+            setLastSettingsSection("NONE");
+          }}
         />
       )}
 
@@ -826,7 +897,10 @@ function WorkspaceShell({
           canCreateNewCompany={canCreateNewCompany}
           onSelectCompany={onSelectCompany}
           onAddOrJoinCompany={onAddOrJoinCompany}
-          onEditSettings={() => setShowCompanySettings(true)}
+          onEditSettings={() => {
+            setReturnToSettings(false);
+            setShowCompanySettings(true);
+          }}
           onSignOut={onSignOut}
           onClose={() => setShowSwitcher(false)}
         />
@@ -837,8 +911,15 @@ function WorkspaceShell({
           companyName={ws.companyName}
           bankakAccountNumber={ws.bankakAccountNumber}
           bankakAccountName={ws.bankakAccountName}
+          showBackButton={returnToSettings}
           onSave={ws.updateCompanySettings}
-          onClose={() => setShowCompanySettings(false)}
+          onClose={() => {
+            setShowCompanySettings(false);
+            if (returnToSettings) {
+              setReturnToSettings(false);
+              setShowSettings(true);
+            }
+          }}
         />
       )}
 
@@ -851,10 +932,17 @@ function WorkspaceShell({
           activeInvoices={ws.invoices}
           founderUid={ws.founderUid}
           isFounder={ws.isFounder}
+          showBackButton={returnToSettings}
           onToggleInviteActive={ws.toggleInviteCodeActive}
           onToggleMemberActive={ws.setMemberActive}
           onToast={onToast}
-          onClose={() => setShowTeam(false)}
+          onClose={() => {
+            setShowTeam(false);
+            if (returnToSettings) {
+              setReturnToSettings(false);
+              setShowSettings(true);
+            }
+          }}
         />
       )}
 

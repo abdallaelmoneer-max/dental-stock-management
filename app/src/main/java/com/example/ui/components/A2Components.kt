@@ -117,42 +117,13 @@ fun ExpressiveAuroraBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val a2 = LocalA2Colors.current
     val bg = MaterialTheme.colorScheme.background
-    val blueAlpha = if (a2.isDark) 0.24f else 0.08f
-    val cyanAlpha = if (a2.isDark) 0.16f else 0.06f
-    val goldAlpha = if (a2.isDark) 0.12f else 0.06f
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(bg)
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(a2.auroraBlue.copy(alpha = blueAlpha), Color.Transparent),
-                    center = Offset(w * 0.88f, h * 0.08f),
-                    radius = w * 0.95f
-                )
-            )
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(a2.auroraGold.copy(alpha = goldAlpha), Color.Transparent),
-                    center = Offset(w * 0.10f, h * 0.22f),
-                    radius = w * 0.72f
-                )
-            )
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(a2.auroraCyan.copy(alpha = cyanAlpha), Color.Transparent),
-                    center = Offset(w * 0.52f, h * 0.94f),
-                    radius = w * 0.92f
-                )
-            )
-        }
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground
         ) {
@@ -163,19 +134,17 @@ fun ExpressiveAuroraBackground(
 
 @Composable
 fun expressiveCardColor(): Color {
-    val a2 = LocalA2Colors.current
-    return if (a2.isDark) {
-        MaterialTheme.colorScheme.surfaceContainerLow
-    } else {
-        Color.White
-    }
+    return MaterialTheme.colorScheme.surface
 }
 
 @Composable
 fun expressiveCardBorder(alphaMultiplier: Float = 1f): BorderStroke {
     val a2 = LocalA2Colors.current
-    val base = if (a2.isDark) Color.White.copy(alpha = 0.12f * alphaMultiplier)
-    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = (0.95f * alphaMultiplier).coerceIn(0f, 1f))
+    val base = if (a2.isDark) {
+        MaterialTheme.colorScheme.outline.copy(alpha = (0.75f * alphaMultiplier).coerceIn(0f, 1f))
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = (1f * alphaMultiplier).coerceIn(0f, 1f))
+    }
     return BorderStroke(1.dp, base)
 }
 
@@ -334,11 +303,7 @@ fun LiveFilterChip(
         shape = CircleShape,
         interactionSource = interactionSource,
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = if (a2.isDark) {
-                MaterialTheme.colorScheme.surfaceContainer
-            } else {
-                Color.White
-            },
+            containerColor = MaterialTheme.colorScheme.surface,
             labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -347,12 +312,8 @@ fun LiveFilterChip(
         border = FilterChipDefaults.filterChipBorder(
             enabled = true,
             selected = selected,
-            borderColor = if (a2.isDark) {
-                Color.White.copy(alpha = 0.14f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant
-            },
-            selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = if (a2.isDark) 0.55f else 0.45f),
+            borderColor = MaterialTheme.colorScheme.outlineVariant,
+            selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = if (a2.isDark) 0.65f else 0.45f),
             borderWidth = 1.dp,
             selectedBorderWidth = 1.dp
         ),
@@ -709,46 +670,31 @@ fun EmptyStateCard(
     val a2 = LocalA2Colors.current
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(24.dp),
         color = expressiveCardColor(),
-        tonalElevation = if (a2.isDark) 2.dp else 1.dp,
+        tonalElevation = 0.dp,
         border = expressiveCardBorder()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 40.dp),
+                .padding(horizontal = 24.dp, vertical = 36.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(84.dp)
+                    .size(64.dp)
                     .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primaryContainer,
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
-                            )
-                        )
-                    ),
+                    .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(58.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = title,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(30.dp)
+                )
             }
             Text(
                 text = title,

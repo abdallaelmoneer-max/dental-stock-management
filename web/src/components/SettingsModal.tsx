@@ -9,7 +9,10 @@ import {
   ChevronLeft,
   Landmark,
   LogOut,
+  Monitor,
+  Moon,
   PlusCircle,
+  Sun,
   UserCheck,
   Users,
 } from "lucide-react";
@@ -24,7 +27,13 @@ import {
 } from "../types/models";
 import { ModalShell } from "./BrandUI";
 
-type SettingsSection = "NONE" | "CURRENCY" | "EXPIRY" | "ACCOUNT";
+export type ThemeMode = "system" | "light" | "dark";
+export type SettingsSection =
+  | "NONE"
+  | "CURRENCY"
+  | "EXPIRY"
+  | "APPEARANCE"
+  | "ACCOUNT";
 
 export function SettingsModal({
   companyName,
@@ -39,6 +48,10 @@ export function SettingsModal({
   exchangeRate,
   egpExchangeRate,
   expiryAlertDays,
+  themeMode,
+  initialExpandedSection = "NONE",
+  onExpandedSectionChange,
+  onThemeModeChange,
   onUpdateBaseCurrency,
   onUpdateUsdRate,
   onUpdateEgpRate,
@@ -62,6 +75,10 @@ export function SettingsModal({
   exchangeRate: number;
   egpExchangeRate: number;
   expiryAlertDays: number;
+  themeMode: ThemeMode;
+  initialExpandedSection?: SettingsSection;
+  onExpandedSectionChange?: (section: SettingsSection) => void;
+  onThemeModeChange: (mode: ThemeMode) => void;
   onUpdateBaseCurrency: (curr: ForeignCurrency) => void;
   onUpdateUsdRate: (rate: number) => void;
   onUpdateEgpRate: (rate: number) => void;
@@ -73,7 +90,13 @@ export function SettingsModal({
   onSignOut: () => void;
   onClose: () => void;
 }) {
-  const [expanded, setExpanded] = useState<SettingsSection>("NONE");
+  const [expanded, setExpanded] = useState<SettingsSection>(
+    initialExpandedSection
+  );
+
+  useEffect(() => {
+    setExpanded(initialExpandedSection);
+  }, [initialExpandedSection]);
 
   const safeUsdRate = exchangeRate > 0 ? exchangeRate : DEFAULT_USD_RATE;
   const safeEgpRate = egpExchangeRate > 0 ? egpExchangeRate : DEFAULT_EGP_RATE;
@@ -127,13 +150,24 @@ export function SettingsModal({
       ? `USD ($) • 1 $ = ${fmtNum(safeUsdRate)} ج.س`
       : `EGP (ج.م) • 1 ج.م = ${fmtNum(safeEgpRate)} ج.س`;
 
+  const themeSummary =
+    themeMode === "system"
+      ? "حسب النظام (تلقائي)"
+      : themeMode === "dark"
+        ? "الوضع الداكن"
+        : "الوضع الفاتح";
+
   const roleShort = isOwner ? "مالك الشركة" : "منضم بكود";
   const accountSummary = [userEmail || userDisplayName, roleShort]
     .filter(Boolean)
     .join(" • ");
 
   const toggle = (target: SettingsSection) => {
-    setExpanded((prev) => (prev === target ? "NONE" : target));
+    setExpanded((prev) => {
+      const next = prev === target ? "NONE" : target;
+      onExpandedSectionChange?.(next);
+      return next;
+    });
   };
 
   const submitRate = (currency: ForeignCurrency) => {
@@ -175,22 +209,33 @@ export function SettingsModal({
       <div className="flex flex-col gap-4">
         {/* Unified Opaque List Menu */}
         <div
-          className="overflow-hidden rounded-3xl border bg-white shadow-xs"
-          style={{ borderColor: "var(--border-subtle)" }}
+          className="overflow-hidden rounded-3xl border shadow-xs"
+          style={{
+            background: "var(--bg-card)",
+            borderColor: "var(--border-subtle)",
+          }}
         >
-          {/* 1. Expandable: Currency & Exchange Rates */}
+          {/* 1. Expandable: Appearance / Theme Mode */}
           <AccordionRow
-            icon={<ArrowLeftRight className="h-5 w-5" />}
+            icon={
+              themeMode === "dark" ? (
+                <Moon className="h-5 w-5" />
+              ) : themeMode === "light" ? (
+                <Sun className="h-5 w-5" />
+              ) : (
+                <Monitor className="h-5 w-5" />
+              )
+            }
             iconStyle={{
               background: "var(--primary-container)",
               color: "var(--on-primary-container)",
             }}
-            title="العملة وأسعار الصرف"
-            subtitle={currencySummary}
-            expanded={expanded === "CURRENCY"}
-            onClick={() => toggle("CURRENCY")}
+            title="المظهر (الثيم)"
+            subtitle={themeSummary}
+            expanded={expanded === "APPEARANCE"}
+            onClick={() => toggle("APPEARANCE")}
           />
-          {expanded === "CURRENCY" && (
+          {expanded === "APPEARANCE" && (
             <div
               className="flex flex-col gap-3 border-t p-4"
               style={{
@@ -202,24 +247,30 @@ export function SettingsModal({
                 className="text-xs leading-relaxed"
                 style={{ color: "var(--text-secondary)" }}
               >
-                تغيير العملة أو السعر ينطبق على الفواتير والأصناف الجديدة فقط مع
-                الاحتفاظ بالقديم كما هو.
+                يتبع التطبيق إعدادات النظام تلقائياً، أو يمكنك تثبيت الوضع
+                الفاتح أو الداكن.
               </p>
-
               <div
-                className="grid grid-cols-2 gap-1.5 rounded-2xl border bg-white p-1"
-                style={{ borderColor: "var(--border-subtle)" }}
+                className="grid grid-cols-3 gap-1.5 rounded-2xl border p-1"
+                style={{
+                  background: "var(--bg-card)",
+                  borderColor: "var(--border-subtle)",
+                }}
               >
-                {(["USD", "EGP"] as const).map((curr) => {
-                  const isActive = baseCurrency === curr;
+                {(
+                  [
+                    { mode: "system", label: "النظام", Icon: Monitor },
+                    { mode: "light", label: "فاتح", Icon: Sun },
+                    { mode: "dark", label: "داكن", Icon: Moon },
+                  ] as const
+                ).map(({ mode, label, Icon }) => {
+                  const isActive = themeMode === mode;
                   return (
                     <button
-                      key={curr}
+                      key={mode}
                       type="button"
-                      onClick={() => {
-                        if (!isActive) onUpdateBaseCurrency(curr);
-                      }}
-                      className="press-spring flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-extrabold cursor-pointer"
+                      onClick={() => onThemeModeChange(mode)}
+                      className="press-spring flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-xs font-extrabold cursor-pointer"
                       style={{
                         background: isActive ? "var(--primary)" : "transparent",
                         color: isActive
@@ -227,50 +278,118 @@ export function SettingsModal({
                           : "var(--text-primary)",
                       }}
                     >
-                      {isActive && <Check className="h-3.5 w-3.5" />}
-                      <span>
-                        {curr === "USD" ? "دولار (USD $)" : "جنيه مصري (ج.م)"}
-                      </span>
+                      <Icon className="h-4 w-4" />
+                      <span>{label}</span>
                     </button>
                   );
                 })}
               </div>
-
-              <RateEquationField
-                currency="USD"
-                label="الدولار الأمريكي"
-                equationPrefix="1 $ ="
-                isActive={baseCurrency === "USD"}
-                draft={usdDraft}
-                savedRate={safeUsdRate}
-                dirty={usdDirty}
-                error={usdError}
-                onDraftChange={(v) => {
-                  setUsdDraft(v);
-                  setUsdError(null);
-                }}
-                onSave={() => submitRate("USD")}
-              />
-
-              <RateEquationField
-                currency="EGP"
-                label="الجنيه المصري"
-                equationPrefix="1 ج.م ="
-                isActive={baseCurrency === "EGP"}
-                draft={egpDraft}
-                savedRate={safeEgpRate}
-                dirty={egpDirty}
-                error={egpError}
-                onDraftChange={(v) => {
-                  setEgpDraft(v);
-                  setEgpError(null);
-                }}
-                onSave={() => submitRate("EGP")}
-              />
             </div>
           )}
 
-          {/* 2. Expandable: Expiry Alert Window */}
+          {/* 2. Expandable: Currency & Exchange Rates */}
+          <div
+            className="border-t"
+            style={{ borderColor: "var(--border-subtle)" }}
+          >
+            <AccordionRow
+              icon={<ArrowLeftRight className="h-5 w-5" />}
+              iconStyle={{
+                background: "var(--primary-container)",
+                color: "var(--on-primary-container)",
+              }}
+              title="العملة وأسعار الصرف"
+              subtitle={currencySummary}
+              expanded={expanded === "CURRENCY"}
+              onClick={() => toggle("CURRENCY")}
+            />
+            {expanded === "CURRENCY" && (
+              <div
+                className="flex flex-col gap-3 border-t p-4"
+                style={{
+                  background: "var(--bg-surface-low)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                <p
+                  className="text-xs leading-relaxed"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  تغيير العملة أو السعر ينطبق على الفواتير والأصناف الجديدة فقط
+                  مع الاحتفاظ بالقديم كما هو.
+                </p>
+
+                <div
+                  className="grid grid-cols-2 gap-1.5 rounded-2xl border p-1"
+                  style={{
+                    background: "var(--bg-card)",
+                    borderColor: "var(--border-subtle)",
+                  }}
+                >
+                  {(["USD", "EGP"] as const).map((curr) => {
+                    const isActive = baseCurrency === curr;
+                    return (
+                      <button
+                        key={curr}
+                        type="button"
+                        onClick={() => {
+                          if (!isActive) onUpdateBaseCurrency(curr);
+                        }}
+                        className="press-spring flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-extrabold cursor-pointer"
+                        style={{
+                          background: isActive
+                            ? "var(--primary)"
+                            : "transparent",
+                          color: isActive
+                            ? "var(--on-primary)"
+                            : "var(--text-primary)",
+                        }}
+                      >
+                        {isActive && <Check className="h-3.5 w-3.5" />}
+                        <span>
+                          {curr === "USD" ? "دولار (USD $)" : "جنيه مصري (ج.م)"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <RateEquationField
+                  currency="USD"
+                  label="الدولار الأمريكي"
+                  equationPrefix="1 $ ="
+                  isActive={baseCurrency === "USD"}
+                  draft={usdDraft}
+                  savedRate={safeUsdRate}
+                  dirty={usdDirty}
+                  error={usdError}
+                  onDraftChange={(v) => {
+                    setUsdDraft(v);
+                    setUsdError(null);
+                  }}
+                  onSave={() => submitRate("USD")}
+                />
+
+                <RateEquationField
+                  currency="EGP"
+                  label="الجنيه المصري"
+                  equationPrefix="1 ج.م ="
+                  isActive={baseCurrency === "EGP"}
+                  draft={egpDraft}
+                  savedRate={safeEgpRate}
+                  dirty={egpDirty}
+                  error={egpError}
+                  onDraftChange={(v) => {
+                    setEgpDraft(v);
+                    setEgpError(null);
+                  }}
+                  onSave={() => submitRate("EGP")}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* 3. Expandable: Expiry Alert Window */}
           <div
             className="border-t"
             style={{ borderColor: "var(--border-subtle)" }}
@@ -310,9 +429,11 @@ export function SettingsModal({
                         key={preset}
                         type="button"
                         onClick={() => submitAlertDays(preset)}
-                        className="press-spring min-h-[44px] rounded-xl border text-xs font-extrabold cursor-pointer"
+                        className="press-spring min-h-[48px] rounded-xl border text-xs font-extrabold cursor-pointer"
                         style={{
-                          background: active ? "var(--primary)" : "#ffffff",
+                          background: active
+                            ? "var(--primary)"
+                            : "var(--bg-card)",
                           color: active
                             ? "var(--on-primary)"
                             : "var(--text-primary)",
@@ -347,8 +468,9 @@ export function SettingsModal({
                     onKeyDown={(e) => {
                       if (e.key === "Enter") submitAlertDays();
                     }}
-                    className="font-latin min-h-[44px] min-w-0 flex-1 rounded-xl border bg-white px-3 text-sm font-extrabold outline-none"
+                    className="font-latin min-h-[48px] min-w-0 flex-1 rounded-xl border px-3 text-sm font-extrabold outline-none"
                     style={{
+                      background: "var(--bg-card)",
                       borderColor: alertError
                         ? "var(--out-fg)"
                         : "var(--border-subtle)",
@@ -365,7 +487,7 @@ export function SettingsModal({
                     type="button"
                     disabled={!alertDirty}
                     onClick={() => submitAlertDays()}
-                    className="press-spring min-h-[44px] shrink-0 rounded-full px-4 text-xs font-extrabold cursor-pointer disabled:opacity-40"
+                    className="press-spring min-h-[48px] shrink-0 rounded-full px-4 text-xs font-extrabold cursor-pointer disabled:opacity-40"
                     style={{
                       background: "var(--primary)",
                       color: "var(--on-primary)",
@@ -386,7 +508,7 @@ export function SettingsModal({
             )}
           </div>
 
-          {/* 3. Navigation Row: Company Customization */}
+          {/* 4. Navigation Row: Company Customization (returns straight back here) */}
           <div
             className="border-t"
             style={{ borderColor: "var(--border-subtle)" }}
@@ -399,14 +521,11 @@ export function SettingsModal({
               }}
               title="تخصيص الشركة"
               subtitle="الاسم وحساب بنكك"
-              onClick={() => {
-                onClose();
-                onOpenCompanySettings();
-              }}
+              onClick={onOpenCompanySettings}
             />
           </div>
 
-          {/* 4. Navigation Row: Team & Invite Code */}
+          {/* 5. Navigation Row: Team & Invite Code (returns straight back here) */}
           <div
             className="border-t"
             style={{ borderColor: "var(--border-subtle)" }}
@@ -423,14 +542,11 @@ export function SettingsModal({
                   ? `كود الدعوة: ${inviteCode}`
                   : "إدارة الأدمنز والأعضاء"
               }
-              onClick={() => {
-                onClose();
-                onOpenTeam();
-              }}
+              onClick={onOpenTeam}
             />
           </div>
 
-          {/* 5. Expandable: Account & Branches */}
+          {/* 6. Expandable: Account & Branches */}
           <div
             className="border-t"
             style={{ borderColor: "var(--border-subtle)" }}
@@ -509,10 +625,11 @@ export function SettingsModal({
                           style={{
                             background: selected
                               ? "var(--primary-container)"
-                              : "#ffffff",
+                              : "var(--bg-card)",
                             borderColor: selected
                               ? "var(--primary)"
                               : "var(--border-subtle)",
+                            color: "var(--text-primary)",
                           }}
                         >
                           <Building2
@@ -565,8 +682,9 @@ export function SettingsModal({
             onClose();
             onSignOut();
           }}
-          className="press-spring flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full border bg-white text-sm font-extrabold cursor-pointer"
+          className="press-spring flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full border text-sm font-extrabold cursor-pointer"
           style={{
+            background: "var(--bg-card)",
             borderColor: "var(--out-fg)",
             color: "var(--out-fg)",
           }}
@@ -601,8 +719,12 @@ export function SettingsModal({
               <button
                 type="button"
                 onClick={() => setConfirmJump(null)}
-                className="min-h-[48px] flex-1 rounded-full border bg-white text-sm font-bold cursor-pointer"
-                style={{ borderColor: "var(--border-subtle)" }}
+                className="min-h-[48px] flex-1 rounded-full border text-sm font-bold cursor-pointer"
+                style={{
+                  background: "var(--bg-card)",
+                  borderColor: "var(--border-subtle)",
+                  color: "var(--text-primary)",
+                }}
               >
                 إلغاء
               </button>
@@ -651,7 +773,11 @@ function AccordionRow({
     <button
       type="button"
       onClick={onClick}
-      className="flex min-h-[68px] w-full items-center gap-3 bg-white px-4 py-3 text-right transition-colors hover:bg-[#f5f9fa] cursor-pointer"
+      className="flex min-h-[68px] w-full items-center gap-3 px-4 py-3 text-right transition-colors hover:brightness-95 cursor-pointer"
+      style={{
+        background: expanded ? "var(--bg-surface-low)" : "var(--bg-card)",
+        color: "var(--text-primary)",
+      }}
     >
       <span
         className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
@@ -695,7 +821,11 @@ function NavRow({
     <button
       type="button"
       onClick={onClick}
-      className="flex min-h-[68px] w-full items-center gap-3 bg-white px-4 py-3 text-right transition-colors hover:bg-[#f5f9fa] cursor-pointer"
+      className="flex min-h-[68px] w-full items-center gap-3 px-4 py-3 text-right transition-colors hover:brightness-95 cursor-pointer"
+      style={{
+        background: "var(--bg-card)",
+        color: "var(--text-primary)",
+      }}
     >
       <span
         className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
@@ -752,8 +882,9 @@ function RateEquationField({
 
   return (
     <div
-      className="flex flex-col gap-2 rounded-2xl border-[1.5px] bg-white p-3"
+      className="flex flex-col gap-2 rounded-2xl border-[1.5px] p-3"
       style={{
+        background: "var(--bg-card)",
         borderColor: error
           ? "var(--out-fg)"
           : isActive
@@ -794,7 +925,7 @@ function RateEquationField({
           onKeyDown={(e) => {
             if (e.key === "Enter" && dirty) onSave();
           }}
-          className="font-latin min-h-[44px] min-w-0 flex-1 rounded-xl border px-3 text-sm font-extrabold outline-none"
+          className="font-latin min-h-[48px] min-w-0 flex-1 rounded-xl border px-3 text-sm font-extrabold outline-none"
           style={{
             background: "var(--bg-surface-low)",
             borderColor: error
@@ -815,7 +946,7 @@ function RateEquationField({
           type="button"
           disabled={!dirty}
           onClick={onSave}
-          className="press-spring min-h-[44px] shrink-0 rounded-full px-4 text-xs font-extrabold cursor-pointer disabled:opacity-40"
+          className="press-spring min-h-[48px] shrink-0 rounded-full px-4 text-xs font-extrabold cursor-pointer disabled:opacity-40"
           style={{
             background: isActive ? "var(--primary)" : "var(--text-primary)",
             color: "var(--on-primary)",

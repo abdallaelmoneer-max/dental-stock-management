@@ -229,12 +229,12 @@ fun DashboardScreen(
             // 1. Luminous Material 3 Expressive Aurora Hero Card
             item(key = "hero") {
                 Surface(
-                    shape = RoundedCornerShape(32.dp),
+                    shape = RoundedCornerShape(28.dp),
                     color = Color.Transparent,
-                    shadowElevation = if (a2.isDark) 4.dp else 10.dp,
+                    shadowElevation = if (a2.isDark) 0.dp else 6.dp,
                     border = BorderStroke(
                         1.dp,
-                        a2.brandAccentBright.copy(alpha = if (a2.isDark) 0.28f else 0.35f)
+                        if (a2.isDark) MaterialTheme.colorScheme.outline else a2.brandPrimary
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -246,42 +246,11 @@ fun DashboardScreen(
                                     colors = listOf(
                                         a2.brandDeep,
                                         a2.brandDark,
-                                        a2.brandPrimary,
-                                        a2.brandBright
+                                        a2.brandPrimary
                                     )
                                 )
                             )
                     ) {
-                        // Soft multi-bloom radial aurora highlights
-                        Canvas(modifier = Modifier.matchParentSize()) {
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(a2.brandAccentBright.copy(alpha = 0.28f), Color.Transparent),
-                                    center = Offset(size.width * 0.08f, size.height * 0.14f),
-                                    radius = size.maxDimension * 0.56f
-                                ),
-                                radius = size.maxDimension * 0.56f,
-                                center = Offset(size.width * 0.08f, size.height * 0.14f)
-                            )
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(a2.brandSoft.copy(alpha = 0.44f), Color.Transparent),
-                                    center = Offset(size.width * 0.90f, size.height * 0.85f),
-                                    radius = size.maxDimension * 0.52f
-                                ),
-                                radius = size.maxDimension * 0.52f,
-                                center = Offset(size.width * 0.90f, size.height * 0.85f)
-                            )
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(Color.White.copy(alpha = 0.12f), Color.Transparent),
-                                    center = Offset(size.width * 0.60f, size.height * 0.05f),
-                                    radius = size.maxDimension * 0.38f
-                                ),
-                                radius = size.maxDimension * 0.38f,
-                                center = Offset(size.width * 0.60f, size.height * 0.05f)
-                            )
-                        }
 
                         Column(
                             modifier = Modifier.padding(22.dp),
@@ -324,13 +293,14 @@ fun DashboardScreen(
                                     Text(
                                         text = "≈ ${fmtNum(realizedSalesSdg)} ج.س  •  ${finalInvoices.size} فاتورة",
                                         style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = a2.brandAccentBright.copy(alpha = 0.94f)
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = a2.brandAccentBright
                                     )
                                     if (!isLifetimeActive && trialDaysLeft != null) {
                                         Surface(
                                             shape = CircleShape,
-                                            color = Color.White.copy(alpha = 0.16f)
+                                            color = a2.brandDeep,
+                                            border = BorderStroke(1.dp, a2.brandAccentBright)
                                         ) {
                                             Text(
                                                 text = "تجربة مجانية • متبقي $trialDaysLeft يوم",
@@ -346,11 +316,11 @@ fun DashboardScreen(
                                 if (isCeo) {
                                     Spacer(Modifier.width(8.dp))
 
-                                    // Frosted Pill Exchange Rate Badge (CEO only)
+                                    // Solid Opaque Exchange Rate Badge (CEO only)
                                     Surface(
-                                        shape = RoundedCornerShape(22.dp),
-                                        color = Color.White.copy(alpha = 0.14f),
-                                        border = BorderStroke(1.dp, a2.brandAccentBright.copy(alpha = 0.55f)),
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = a2.brandDeep,
+                                        border = BorderStroke(1.dp, a2.brandAccentBright),
                                         modifier = Modifier.graphicsLayer {
                                             scaleX = rateBounce
                                             scaleY = rateBounce
@@ -375,48 +345,49 @@ fun DashboardScreen(
                                             Text(
                                                 text = "ج.س / 1 ${CurrencyCodes.symbol(normBase)}",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = Color.White.copy(alpha = 0.82f)
+                                                color = Color.White
                                             )
                                         }
                                     }
                                 }
                             }
 
-                            // Frosted Realized Profit Ribbon (CEO only)
+                            // Solid Opaque Realized Profit Ribbon (CEO only)
                             if (isCeo) {
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = CircleShape,
-                                    color = Color.White.copy(alpha = 0.12f),
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = a2.brandDeep,
+                                    border = BorderStroke(1.dp, a2.brandBright)
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(32.dp)
+                                                    .size(34.dp)
                                                     .clip(CircleShape)
-                                                    .background(a2.brandAccentBright.copy(alpha = 0.22f)),
+                                                    .background(a2.brandPrimary),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.TrendingUp,
                                                     contentDescription = "صافي الربح",
-                                                    tint = a2.brandAccentBright,
+                                                    tint = Color.White,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                             }
                                             Text(
                                                 text = "صافي ربح المبيعات",
                                                 style = MaterialTheme.typography.labelLarge,
-                                                color = Color.White.copy(alpha = 0.92f)
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
                                             )
                                         }
                                         Column(horizontalAlignment = Alignment.End) {
@@ -480,8 +451,8 @@ fun DashboardScreen(
                                         )
                                         .testTag("dashboard_proforma_button"),
                                     shape = CircleShape,
-                                    color = Color.White.copy(alpha = 0.16f),
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.34f))
+                                    color = a2.brandDeep,
+                                    border = BorderStroke(1.dp, Color.White)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxSize(),
@@ -564,7 +535,7 @@ fun DashboardScreen(
                                     Text(
                                         text = "$cartItemCount قطعة — اضغط للمتابعة والحفظ",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = a2.proformaFg.copy(alpha = 0.82f)
+                                        color = a2.proformaFg
                                     )
                                 }
                             }

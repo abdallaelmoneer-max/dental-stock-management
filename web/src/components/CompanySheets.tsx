@@ -177,6 +177,7 @@ export function AdminTeamModal({
   activeInvoices,
   founderUid,
   isFounder,
+  showBackButton = false,
   onToggleInviteActive,
   onToggleMemberActive,
   onToast,
@@ -189,6 +190,7 @@ export function AdminTeamModal({
   activeInvoices: Invoice[];
   founderUid: string;
   isFounder: boolean;
+  showBackButton?: boolean;
   onToggleInviteActive: (active: boolean) => void;
   onToggleMemberActive: (member: CompanyMember, active: boolean) => void;
   onToast: (msg: string, tone?: "info" | "success" | "error") => void;
@@ -215,6 +217,7 @@ export function AdminTeamModal({
     <ModalShell
       title="إدارة الأدمنز وكود الدعوة"
       subtitle={companyName}
+      showBackButton={showBackButton}
       onClose={onClose}
       maxWidth="max-w-lg"
     >
@@ -252,8 +255,12 @@ export function AdminTeamModal({
             <button
               type="button"
               onClick={handleCopy}
-              className="press-spring flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-full border bg-white/90 text-sm font-bold text-[#063E52] cursor-pointer"
-              style={{ borderColor: "var(--proforma-accent)" }}
+              className="press-spring flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-full border text-sm font-bold cursor-pointer"
+              style={{
+                background: "var(--bg-card)",
+                borderColor: "var(--proforma-accent)",
+                color: "var(--text-primary)",
+              }}
             >
               <Copy className="h-4 w-4" />
               <span>نسخ</span>
@@ -357,6 +364,7 @@ export function CompanyBankakModal({
   companyName,
   bankakAccountNumber,
   bankakAccountName,
+  showBackButton = false,
   onSave,
   onClose,
 }: {
@@ -368,6 +376,7 @@ export function CompanyBankakModal({
     bankakAccountNumber: string;
     bankakAccountName: string;
   }) => Promise<void>;
+  showBackButton?: boolean;
   onClose: () => void;
 }) {
   const [name, setName] = useState(companyName);
@@ -394,6 +403,7 @@ export function CompanyBankakModal({
     <ModalShell
       title="تخصيص الشركة وحساب بنكك"
       subtitle="تظهر بيانات بنكك أسفل الفاتورة المبدئية PDF فقط وتُخفى في الفاتورة النهائية"
+      showBackButton={showBackButton}
       onClose={onClose}
       maxWidth="max-w-md"
     >

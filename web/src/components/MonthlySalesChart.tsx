@@ -229,10 +229,10 @@ export function MonthlySalesChart({
             <span className="inline-flex items-center gap-1.5">
               <span
                 className="inline-block h-2.5 w-2.5 rounded-full"
-                style={{ background: "#008B74" }}
+                style={{ background: "var(--in-fg)" }}
               />
               <span>صافي الربح:</span>
-              <span className="font-latin" style={{ color: "#008B74" }}>
+              <span className="font-latin" style={{ color: "var(--in-fg)" }}>
                 {fmtCurrency(totalProfit, activeCurrency)}
               </span>
             </span>
@@ -247,16 +247,16 @@ export function MonthlySalesChart({
                 <CartesianGrid
                   strokeDasharray="3 3"
                   vertical={false}
-                  stroke="rgba(128, 146, 166, 0.22)"
+                  stroke="var(--border-subtle)"
                 />
                 <XAxis
                   dataKey="label"
-                  tick={{ fontSize: 12, fontWeight: 700, fill: "#607080" }}
+                  tick={{ fontSize: 12, fontWeight: 700, fill: "var(--text-secondary)" }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <YAxis
-                  tick={{ fontSize: 11, fontWeight: 600, fill: "#607080" }}
+                  tick={{ fontSize: 11, fontWeight: 600, fill: "var(--text-secondary)" }}
                   axisLine={false}
                   tickLine={false}
                   width={56}
@@ -289,10 +289,10 @@ export function MonthlySalesChart({
                         <p className="font-bold" style={{ color: "var(--primary)" }}>
                           المبيعات: {fmtCurrency(point.sales, activeCurrency)}
                         </p>
-                        <p className="font-bold" style={{ color: "#008B74" }}>
+                        <p className="font-bold" style={{ color: "var(--in-fg)" }}>
                           الربح: {fmtCurrency(point.profit, activeCurrency)}
                         </p>
-                        <p className="mt-0.5 text-[10px] opacity-70">
+                        <p className="mt-0.5 text-[10px]" style={{ color: "var(--text-secondary)" }}>
                           العملة: {symbol}
                         </p>
                       </div>
@@ -310,9 +310,9 @@ export function MonthlySalesChart({
                   type="monotone"
                   dataKey="profit"
                   name="الربح"
-                  stroke="#008B74"
+                  stroke="var(--in-fg)"
                   strokeWidth={3}
-                  dot={{ r: 4, fill: "#008B74", stroke: "#fff", strokeWidth: 2 }}
+                  dot={{ r: 4, fill: "var(--in-fg)", stroke: "var(--bg-card)", strokeWidth: 2 }}
                   activeDot={{ r: 6 }}
                 />
               </ComposedChart>

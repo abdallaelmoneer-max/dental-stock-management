@@ -1,5 +1,5 @@
 import React from "react";
-import { X, AlertCircle, CheckCircle2, Info } from "lucide-react";
+import { ArrowRight, X, AlertCircle, CheckCircle2, Info } from "lucide-react";
 import { StockStatus } from "../types/models";
 
 export function A2LogoBadge({
@@ -150,19 +150,21 @@ export function EmptyStateCard({
 export function ModalShell({
   title,
   subtitle,
+  showBackButton = false,
   onClose,
   children,
   maxWidth = "max-w-lg",
 }: {
   title: string;
   subtitle?: string;
+  showBackButton?: boolean;
   onClose: () => void;
   children: React.ReactNode;
   maxWidth?: string;
 }) {
   return (
     <div
-      className="no-print fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+      className="no-print fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-0 sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -174,16 +176,30 @@ export function ModalShell({
           className="flex items-start justify-between gap-3 border-b px-5 py-4"
           style={{ borderColor: "var(--border-subtle)" }}
         >
-          <div>
-            <h2 className="text-lg font-extrabold">{title}</h2>
-            {subtitle && (
-              <p
-                className="text-xs mt-0.5"
-                style={{ color: "var(--text-secondary)" }}
+          <div className="flex min-w-0 items-center gap-2">
+            {showBackButton && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="رجوع للإعدادات"
+                title="رجوع للإعدادات"
+                className="tap-target flex shrink-0 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                style={{ color: "var(--text-primary)" }}
               >
-                {subtitle}
-              </p>
+                <ArrowRight className="h-5 w-5" />
+              </button>
             )}
+            <div className="min-w-0">
+              <h2 className="truncate text-lg font-extrabold">{title}</h2>
+              {subtitle && (
+                <p
+                  className="text-xs mt-0.5"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {subtitle}
+                </p>
+              )}
+            </div>
           </div>
           <button
             type="button"
