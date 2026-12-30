@@ -19,7 +19,6 @@ import {
   RefreshCw,
   Settings,
   ShieldCheck,
-  Users,
 } from "lucide-react";
 import {
   auth,
@@ -66,23 +65,9 @@ import { TrialLockView } from "./components/TrialLockView";
 import { FounderConsoleModal } from "./components/FounderConsoleModal";
 import { SettingsModal } from "./components/SettingsModal";
 
-const THEME_KEY = "dentstock_web_theme";
 const activeCompanyKeyFor = (uid: string) => `dentstock_active_company_${uid}`;
 
-function readInitialTheme(): "light" | "dark" {
-  try {
-    const saved = localStorage.getItem(THEME_KEY);
-    if (saved === "light" || saved === "dark") return saved;
-  } catch {
-    // ignore storage errors
-  }
-  return window.matchMedia?.("(prefers-color-scheme: dark)").matches
-    ? "dark"
-    : "light";
-}
-
 export default function App() {
-  const [theme, setTheme] = useState<"light" | "dark">(readInitialTheme);
   const [checkingAuth, setCheckingAuth] = useState(isFirebaseConfigured);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isSigningIn, setIsSigningIn] = useState(false);
@@ -117,13 +102,8 @@ export default function App() {
   );
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    try {
-      localStorage.setItem(THEME_KEY, theme);
-    } catch {
-      // ignore
-    }
-  }, [theme]);
+    document.documentElement.dataset.theme = "light";
+  }, []);
 
   useEffect(() => {
     if (!auth) {
@@ -389,10 +369,6 @@ export default function App() {
         companies={companies}
         activeCompany={activeCompany}
         canCreateNewCompany={canCreateNewCompany}
-        theme={theme}
-        onToggleTheme={() =>
-          setTheme((prev) => (prev === "dark" ? "light" : "dark"))
-        }
         onSelectCompany={handleSelectCompany}
         onAddOrJoinCompany={() => {
           setOnboardingError(null);
@@ -437,8 +413,6 @@ function WorkspaceShell({
   companies,
   activeCompany,
   canCreateNewCompany,
-  theme,
-  onToggleTheme,
   onSelectCompany,
   onAddOrJoinCompany,
   onSignOut,
@@ -450,8 +424,6 @@ function WorkspaceShell({
   companies: UserCompanyMembership[];
   activeCompany: UserCompanyMembership;
   canCreateNewCompany: boolean;
-  theme: "light" | "dark";
-  onToggleTheme: () => void;
   onSelectCompany: (id: string) => void;
   onAddOrJoinCompany: () => void;
   onSignOut: () => void;
@@ -561,19 +533,9 @@ function WorkspaceShell({
                   onClick={() => setShowFounderConsole(true)}
                   aria-label="لوحة تحكم المؤسس"
                   title="لوحة تحكم المؤسس"
-                  className="tap-target flex items-center justify-center rounded-full text-[#9EF0E0] hover:bg-white/15 cursor-pointer"
+                  className="tap-target flex items-center justify-center rounded-full text-[#FFD54F] hover:bg-white/15 cursor-pointer"
                 >
                   <ShieldCheck className="h-5 w-5" />
-                </button>
-              )}
-              {!isNewSale && (
-                <button
-                  type="button"
-                  onClick={() => setShowTeam(true)}
-                  aria-label="إدارة الأدمنز وكود الدعوة"
-                  className="tap-target flex items-center justify-center rounded-full text-[#BFEFFA] hover:bg-white/15 cursor-pointer"
-                >
-                  <Users className="h-5 w-5" />
                 </button>
               )}
               <button
@@ -788,7 +750,7 @@ function WorkspaceShell({
       {!isNewSale && (
         <nav className="no-print fixed inset-x-0 bottom-0 z-30 flex justify-center px-4 pb-[max(12px,env(safe-area-inset-bottom))] md:hidden">
           <div
-            className="flex w-full max-w-sm items-center gap-1.5 rounded-full border p-1.5 shadow-xl backdrop-blur-md"
+            className="flex w-full max-w-sm items-center gap-1.5 rounded-full border p-1.5 shadow-xl"
             style={{
               background: "var(--nav-bg)",
               borderColor: "var(--nav-border)",
@@ -843,12 +805,10 @@ function WorkspaceShell({
           exchangeRate={ws.exchangeRate}
           egpExchangeRate={ws.egpExchangeRate}
           expiryAlertDays={ws.expiryAlertDays}
-          theme={theme}
           onUpdateBaseCurrency={ws.updateBaseCurrency}
           onUpdateUsdRate={ws.updateExchangeRate}
           onUpdateEgpRate={ws.updateEgpExchangeRate}
           onUpdateExpiryAlertDays={ws.updateExpiryAlertDays}
-          onToggleTheme={onToggleTheme}
           onOpenCompanySettings={() => setShowCompanySettings(true)}
           onOpenTeam={() => setShowTeam(true)}
           onSelectCompany={onSelectCompany}

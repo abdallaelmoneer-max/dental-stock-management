@@ -1,6 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,16 +28,16 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AddBusiness
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CurrencyExchange
-import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.EventBusy
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
@@ -45,7 +53,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -56,7 +63,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -71,11 +80,16 @@ import com.example.data.UserCompanyMembership
 import com.example.data.fmtNum
 import com.example.ui.components.LiveFilterChip
 import com.example.ui.components.LiveIconButton
-import com.example.ui.components.expressiveCardBorder
-import com.example.ui.components.expressiveCardColor
 import com.example.ui.theme.JakartaFontFamily
 import com.example.ui.theme.LocalA2Colors
 import kotlin.math.abs
+
+private enum class SettingsSection {
+    NONE,
+    CURRENCY,
+    EXPIRY,
+    ACCOUNT
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,8 +105,8 @@ fun SettingsSheet(
     egpExchangeRate: Double,
     baseCurrency: String,
     expiryAlertDays: Int,
-    isDarkTheme: Boolean,
-    onToggleDarkTheme: (Boolean) -> Unit,
+    inviteCode: String = "",
+    isCeo: Boolean = true,
     onUpdateBaseCurrency: (String) -> Unit,
     onUpdateUsdRate: (Double) -> Unit,
     onUpdateEgpRate: (Double) -> Unit,
@@ -108,6 +122,8 @@ fun SettingsSheet(
     val focusManager = LocalFocusManager.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    var expandedSection by remember { mutableStateOf(SettingsSection.NONE) }
+
     val normBase = CurrencyCodes.normalizeForeign(baseCurrency)
     val isUsdActive = normBase == CurrencyCodes.USD
     val safeUsdRate = if (exchangeRate > 0.0) exchangeRate else 1.0
@@ -116,7 +132,6 @@ fun SettingsSheet(
     var usdRateText by remember(exchangeRate) { mutableStateOf(fmtNum(exchangeRate).replace(",", "")) }
     var egpRateText by remember(egpExchangeRate) { mutableStateOf(fmtNum(egpExchangeRate).replace(",", "")) }
     var pendingRateConfirm by remember { mutableStateOf<Pair<String, Double>?>(null) }
-
     var alertDaysText by remember(expiryAlertDays) { mutableStateOf(expiryAlertDays.toString()) }
 
     val usdDirty = usdRateText.replace(",", "").trim().toDoubleOrNull()?.let { abs(it - exchangeRate) > 0.001 } ?: false
@@ -126,6 +141,20 @@ fun SettingsSheet(
 
     val parsedAlertDays = alertDaysText.trim().toIntOrNull()
     val alertDaysDirty = parsedAlertDays != null && parsedAlertDays in 1..365 && parsedAlertDays != expiryAlertDays
+
+    val currencySummary = if (isUsdActive) {
+        "USD ($) • 1 $ = ${fmtNum(safeUsdRate)} ج.س"
+    } else {
+        "EGP (ج.م) • 1 ج.م = ${fmtNum(safeEgpRate)} ج.س"
+    }
+    val roleShort = if (isOwner) "مالك الشركة" else "منضم بكود"
+    val accountSummary = listOf(userEmail.ifBlank { userDisplayName }, roleShort)
+        .filter { it.isNotBlank() }
+        .joinToString(" • ")
+
+    fun toggleSection(target: SettingsSection) {
+        expandedSection = if (expandedSection == target) SettingsSection.NONE else target
+    }
 
     fun submitRate(curr: String, rawText: String, currentVal: Double) {
         val parsed = rawText.replace(",", "").trim().toDoubleOrNull()
@@ -146,19 +175,21 @@ fun SettingsSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp)
+                .padding(horizontal = 16.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Header
+            // Sheet Header
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -169,7 +200,7 @@ fun SettingsSheet(
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(42.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -183,7 +214,8 @@ fun SettingsSheet(
                         Text(
                             text = "الإعدادات",
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = companyName.ifBlank { "DentStock" },
@@ -202,489 +234,406 @@ fun SettingsSheet(
                 }
             }
 
-            // 1. Currency & Exchange Rates
+            // Unified Opaque Settings Menu Container
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = expressiveCardColor(),
-                border = expressiveCardBorder()
+                color = Color.White,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shadowElevation = 1.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // 1. Expandable: Currency & Exchange Rates
+                    SettingsAccordionRow(
+                        icon = Icons.Default.CurrencyExchange,
+                        iconBg = MaterialTheme.colorScheme.primaryContainer,
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        title = "العملة وأسعار الصرف",
+                        subtitle = currencySummary,
+                        expanded = expandedSection == SettingsSection.CURRENCY,
+                        testTag = "settings_row_currency",
+                        onClick = { toggleSection(SettingsSection.CURRENCY) }
+                    )
+                    AnimatedVisibility(
+                        visible = expandedSection == SettingsSection.CURRENCY,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.CurrencyExchange,
-                            contentDescription = "العملة وأسعار الصرف",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Column {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
                             Text(
-                                text = "العملة المرجعية وأسعار الصرف",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "يُحفظ القديم بعملته الأصلية ويُطبّق التغيير على القادم فقط.",
+                                text = "تغيير العملة أو السعر ينطبق على العمليات الجديدة فقط وتبقى الفواتير السابقة بعملتها الأصلية.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        LiveFilterChip(
-                            selected = isUsdActive,
-                            onClick = { if (!isUsdActive) onUpdateBaseCurrency(CurrencyCodes.USD) },
-                            label = {
-                                Text(
-                                    text = if (isUsdActive) "دولار ($) • النشط" else "دولار (USD $)",
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("settings_base_currency_USD")
-                        )
-                        LiveFilterChip(
-                            selected = !isUsdActive,
-                            onClick = { if (isUsdActive) onUpdateBaseCurrency(CurrencyCodes.EGP) },
-                            label = {
-                                Text(
-                                    text = if (!isUsdActive) "مصري (ج.م) • النشط" else "جنيه مصري (ج.م)",
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("settings_base_currency_EGP")
-                        )
-                    }
-
-                    // USD -> SDG Input
-                    SettingsRateBox(
-                        title = "1 $ (دولار) = ج.س",
-                        isActive = isUsdActive,
-                        value = usdRateText,
-                        onValueChange = { usdRateText = it },
-                        previewText = "معاينة: 100 $ = ${fmtNum(previewUsd * 100)} ج.س",
-                        saveEnabled = usdDirty,
-                        inputTestTag = "settings_usd_rate_input",
-                        buttonTestTag = "settings_usd_rate_save",
-                        onSave = { submitRate(CurrencyCodes.USD, usdRateText, exchangeRate) }
-                    )
-
-                    // EGP -> SDG Input
-                    SettingsRateBox(
-                        title = "1 ج.م (جنيه مصري) = ج.س",
-                        isActive = !isUsdActive,
-                        value = egpRateText,
-                        onValueChange = { egpRateText = it },
-                        previewText = "معاينة: 100 ج.م = ${fmtNum(previewEgp * 100)} ج.س",
-                        saveEnabled = egpDirty,
-                        inputTestTag = "settings_egp_rate_input",
-                        buttonTestTag = "settings_egp_rate_save",
-                        onSave = { submitRate(CurrencyCodes.EGP, egpRateText, egpExchangeRate) }
-                    )
-                }
-            }
-
-            // 2. Product Expiry Alert Window
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = expressiveCardColor(),
-                border = expressiveCardBorder()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.EventBusy,
-                            contentDescription = "تنبيهات صلاحية الانتهاء",
-                            tint = a2.lowStockFg
-                        )
-                        Column {
-                            Text(
-                                text = "تنبيهات صلاحية الانتهاء",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "التنبيه قبل انتهاء الصلاحية بـ $expiryAlertDays يوماً (يزامن لجميع الأجهزة).",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(30, 60, 90, 120).forEach { days ->
-                            val selected = expiryAlertDays == days
-                            LiveFilterChip(
-                                selected = selected,
-                                onClick = {
-                                    alertDaysText = days.toString()
-                                    if (expiryAlertDays != days) onUpdateExpiryAlertDays(days)
-                                },
-                                label = {
-                                    Text(
-                                        text = "$days يوم",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
-                                    )
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("settings_expiry_days_$days")
-                            )
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = alertDaysText,
-                            onValueChange = { alertDaysText = it.filter { ch -> ch.isDigit() }.take(3) },
-                            label = { Text("عدد أيام مخصص (1 - 365)") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Number,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    parsedAlertDays?.takeIf { it in 1..365 }?.let {
-                                        onUpdateExpiryAlertDays(it)
-                                        focusManager.clearFocus()
-                                    }
-                                }
-                            ),
-                            suffix = { Text("يوم") },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("settings_expiry_custom_input")
-                        )
-                        Button(
-                            onClick = {
-                                parsedAlertDays?.takeIf { it in 1..365 }?.let {
-                                    onUpdateExpiryAlertDays(it)
-                                    focusManager.clearFocus()
-                                }
-                            },
-                            enabled = alertDaysDirty,
-                            shape = CircleShape,
-                            modifier = Modifier
-                                .height(50.dp)
-                                .testTag("settings_expiry_custom_save")
-                        ) {
-                            Text("حفظ", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-
-            // 3. Appearance (Dark / Light mode — local device only; NO language toggle)
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = expressiveCardColor(),
-                border = expressiveCardBorder()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.size(42.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (isDarkTheme) Icons.Default.DarkMode else Icons.Default.LightMode,
-                                    contentDescription = "تبديل المظهر",
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                        Column {
-                            Text(
-                                text = "المظهر (الوضع الليلي / النهاري)",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = if (isDarkTheme) "الوضع الليلي مفعّل على هذا الجهاز" else "الوضع النهاري مفعّل على هذا الجهاز",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Switch(
-                        checked = isDarkTheme,
-                        onCheckedChange = onToggleDarkTheme,
-                        modifier = Modifier.testTag("settings_dark_mode_switch")
-                    )
-                }
-            }
-
-            // 4. Company Customization & Team
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = expressiveCardColor(),
-                border = expressiveCardBorder()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "إدارة وتخصيص الشركة",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Button(
-                        onClick = {
-                            onDismiss()
-                            onOpenBranding()
-                        },
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("settings_open_branding_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Palette,
-                            contentDescription = "تخصيص الشركة",
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("تخصيص الشركة (الاسم، الشعار، الألوان، بنكك)", fontWeight = FontWeight.Bold)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            onDismiss()
-                            onOpenTeam()
-                        },
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("settings_open_team_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Groups,
-                            contentDescription = "إدارة الفريق وكود الدعوة",
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("الفريق وكود الدعوة", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-
-            // 5. Account, Role Identity & Branches (strictly inside logged-in Settings)
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = expressiveCardColor(),
-                border = expressiveCardBorder()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (isOwner) Icons.Default.VerifiedUser else Icons.Default.Person,
-                                    contentDescription = "بيانات الحساب",
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = userDisplayName.ifBlank { "مستخدم DentStock" },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (userEmail.isNotBlank()) {
-                                Text(
-                                    text = userEmail,
-                                    fontFamily = JakartaFontFamily,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Surface(
-                                shape = CircleShape,
-                                color = if (isOwner) MaterialTheme.colorScheme.primaryContainer else a2.inStockBg
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = if (isOwner) {
-                                        "مسجل كمالك الشركة (بالإيميل)"
-                                    } else {
-                                        "منضم كفرد / أدمن (بكود الدعوة)"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isOwner) MaterialTheme.colorScheme.onPrimaryContainer else a2.inStockFg,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    if (companies.size > 1) {
-                        HorizontalDivider()
-                        Text(
-                            text = "شركاتك وفروعك (${companies.size})",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        companies.filter { it.isActive }.forEach { cmp ->
-                            val selected = cmp.companyId == activeCompanyId
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = if (selected) BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary) else null,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable {
-                                        onSelectCompany(cmp.companyId)
-                                        onDismiss()
-                                    }
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
+                                LiveFilterChip(
+                                    selected = isUsdActive,
+                                    onClick = { if (!isUsdActive) onUpdateBaseCurrency(CurrencyCodes.USD) },
+                                    label = {
                                         Text(
-                                            text = cmp.companyName,
-                                            style = MaterialTheme.typography.bodyMedium,
+                                            text = if (isUsdActive) "دولار ($) • النشط" else "دولار (USD $)",
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("settings_base_currency_USD")
+                                )
+                                LiveFilterChip(
+                                    selected = !isUsdActive,
+                                    onClick = { if (isUsdActive) onUpdateBaseCurrency(CurrencyCodes.EGP) },
+                                    label = {
                                         Text(
-                                            text = if (cmp.ceoUid == activeCompanyId || selected && isOwner) "فرع / شركة مسجلة" else "عضوية أدمن",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            text = if (!isUsdActive) "مصري (ج.م) • النشط" else "جنيه مصري (ج.م)",
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                    }
-                                    if (selected) {
-                                        Icon(
-                                            imageVector = Icons.Default.CheckCircle,
-                                            contentDescription = "الشركة النشطة",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("settings_base_currency_EGP")
+                                )
+                            }
+
+                            SettingsRateBox(
+                                title = "1 $ (دولار) = ج.س",
+                                isActive = isUsdActive,
+                                value = usdRateText,
+                                onValueChange = { usdRateText = it },
+                                previewText = "معاينة: 100 $ = ${fmtNum(previewUsd * 100)} ج.س",
+                                saveEnabled = usdDirty,
+                                inputTestTag = "settings_usd_rate_input",
+                                buttonTestTag = "settings_usd_rate_save",
+                                onSave = { submitRate(CurrencyCodes.USD, usdRateText, exchangeRate) }
+                            )
+
+                            SettingsRateBox(
+                                title = "1 ج.م (جنيه مصري) = ج.س",
+                                isActive = !isUsdActive,
+                                value = egpRateText,
+                                onValueChange = { egpRateText = it },
+                                previewText = "معاينة: 100 ج.م = ${fmtNum(previewEgp * 100)} ج.س",
+                                saveEnabled = egpDirty,
+                                inputTestTag = "settings_egp_rate_input",
+                                buttonTestTag = "settings_egp_rate_save",
+                                onSave = { submitRate(CurrencyCodes.EGP, egpRateText, egpExchangeRate) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    // 2. Expandable: Expiry Alert Window
+                    SettingsAccordionRow(
+                        icon = Icons.Default.EventBusy,
+                        iconBg = a2.lowStockBg,
+                        iconTint = a2.lowStockFg,
+                        title = "تنبيهات صلاحية الانتهاء",
+                        subtitle = "قبل $expiryAlertDays يوماً",
+                        expanded = expandedSection == SettingsSection.EXPIRY,
+                        testTag = "settings_row_expiry",
+                        onClick = { toggleSection(SettingsSection.EXPIRY) }
+                    )
+                    AnimatedVisibility(
+                        visible = expandedSection == SettingsSection.EXPIRY,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "إظهار تنبيه للأصناف التي تنتهي صلاحيتها خلال المدة المحددة (مُزامَن لكل الأجهزة).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(30, 60, 90, 120).forEach { days ->
+                                    val selected = expiryAlertDays == days
+                                    LiveFilterChip(
+                                        selected = selected,
+                                        onClick = {
+                                            alertDaysText = days.toString()
+                                            if (expiryAlertDays != days) onUpdateExpiryAlertDays(days)
+                                        },
+                                        label = {
+                                            Text(
+                                                text = "$days يوم",
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 12.sp
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_expiry_days_$days")
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = alertDaysText,
+                                    onValueChange = { alertDaysText = it.filter { ch -> ch.isDigit() }.take(3) },
+                                    label = { Text("عدد أيام مخصص (1 - 365)") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Number,
+                                        imeAction = ImeAction.Done
+                                    ),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = {
+                                            parsedAlertDays?.takeIf { it in 1..365 }?.let {
+                                                onUpdateExpiryAlertDays(it)
+                                                focusManager.clearFocus()
+                                            }
+                                        }
+                                    ),
+                                    suffix = { Text("يوم") },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("settings_expiry_custom_input")
+                                )
+                                Button(
+                                    onClick = {
+                                        parsedAlertDays?.takeIf { it in 1..365 }?.let {
+                                            onUpdateExpiryAlertDays(it)
+                                            focusManager.clearFocus()
+                                        }
+                                    },
+                                    enabled = alertDaysDirty,
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .height(50.dp)
+                                        .testTag("settings_expiry_custom_save")
+                                ) {
+                                    Text("حفظ", fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
                     }
 
-                    HorizontalDivider()
+                    if (isCeo) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        // 3. Action Row: Company Customization
+                        SettingsNavigationRow(
+                            icon = Icons.Default.Palette,
+                            iconBg = MaterialTheme.colorScheme.primaryContainer,
+                            iconTint = MaterialTheme.colorScheme.primary,
+                            title = "تخصيص الشركة",
+                            subtitle = "الاسم، الشعار، الألوان، حساب بنكك",
+                            testTag = "settings_open_branding_button",
+                            onClick = {
+                                onDismiss()
+                                onOpenBranding()
+                            }
+                        )
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        // 4. Action Row: Team & Invite Code
+                        SettingsNavigationRow(
+                            icon = Icons.Default.Groups,
+                            iconBg = a2.proformaBg,
+                            iconTint = a2.proformaFg,
+                            title = "الفريق وكود الدعوة",
+                            subtitle = if (inviteCode.isNotBlank()) "كود الدعوة: $inviteCode" else "إدارة الأدمنز والأعضاء",
+                            testTag = "settings_open_team_button",
+                            onClick = {
+                                onDismiss()
+                                onOpenTeam()
+                            }
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    // 5. Expandable: Account & Branches
+                    SettingsAccordionRow(
+                        icon = if (isOwner) Icons.Default.VerifiedUser else Icons.Default.Person,
+                        iconBg = MaterialTheme.colorScheme.secondaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        title = "الحساب والفروع",
+                        subtitle = accountSummary.ifBlank { "بيانات الدخول والشركات" },
+                        expanded = expandedSection == SettingsSection.ACCOUNT,
+                        testTag = "settings_row_account",
+                        onClick = { toggleSection(SettingsSection.ACCOUNT) }
+                    )
+                    AnimatedVisibility(
+                        visible = expandedSection == SettingsSection.ACCOUNT,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
                     ) {
-                        OutlinedButton(
-                            onClick = {
-                                onDismiss()
-                                onAddOrJoinCompany()
-                            },
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        Column(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("settings_add_or_join_button")
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(
-                                imageVector = if (canCreateNewCompany) Icons.Default.AddBusiness else Icons.Default.GroupAdd,
-                                contentDescription = "إضافة أو انضمام",
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (canCreateNewCompany) "شركة / فرع جديد" else "انضمام بكود",
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                onDismiss()
-                                onSignOut()
-                            },
-                            shape = CircleShape,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = a2.outOfStockFg),
-                            border = BorderStroke(1.dp, a2.outOfStockFg.copy(alpha = 0.45f)),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("settings_sign_out_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Logout,
-                                contentDescription = "تسجيل الخروج",
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text("خروج", fontWeight = FontWeight.Bold)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = userDisplayName.ifBlank { "مستخدم DentStock" },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                if (userEmail.isNotBlank()) {
+                                    Text(
+                                        text = userEmail,
+                                        fontFamily = JakartaFontFamily,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isOwner) MaterialTheme.colorScheme.primaryContainer else a2.inStockBg,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) {
+                                    Text(
+                                        text = if (isOwner) {
+                                            "مسجل كمالك الشركة (بالإيميل)"
+                                        } else {
+                                            "منضم كفرد / أدمن (بكود الدعوة)"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isOwner) MaterialTheme.colorScheme.onPrimaryContainer else a2.inStockFg,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            if (companies.size > 1) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                Text(
+                                    text = "شركاتك وفروعك (${companies.size})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                companies.filter { it.isActive }.forEach { cmp ->
+                                    val selected = cmp.companyId == activeCompanyId
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.White,
+                                        border = BorderStroke(
+                                            width = if (selected) 1.4.dp else 1.dp,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                onSelectCompany(cmp.companyId)
+                                                onDismiss()
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 50.dp)
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = cmp.companyName,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (selected) {
+                                                Icon(
+                                                    imageVector = Icons.Default.CheckCircle,
+                                                    contentDescription = "الشركة النشطة",
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Button(
+                                onClick = {
+                                    onDismiss()
+                                    onAddOrJoinCompany()
+                                },
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("settings_add_or_join_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (canCreateNewCompany) Icons.Default.AddBusiness else Icons.Default.GroupAdd,
+                                    contentDescription = "إضافة أو انضمام",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (canCreateNewCompany) "إضافة شركة / فرع جديد" else "الانضمام بكود دعوة",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
+            }
+
+            // Clean Sign Out Action
+            OutlinedButton(
+                onClick = {
+                    onDismiss()
+                    onSignOut()
+                },
+                shape = CircleShape,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = Color.White,
+                    contentColor = a2.outOfStockFg
+                ),
+                border = BorderStroke(1.dp, a2.outOfStockFg.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("settings_sign_out_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Logout,
+                    contentDescription = "تسجيل الخروج",
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("تسجيل الخروج", fontWeight = FontWeight.ExtraBold)
             }
         }
     }
@@ -693,6 +642,7 @@ fun SettingsSheet(
         AlertDialog(
             onDismissRequest = { pendingRateConfirm = null },
             shape = RoundedCornerShape(24.dp),
+            containerColor = Color.White,
             title = { Text("تأكيد تغيير سعر الصرف", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
@@ -717,6 +667,133 @@ fun SettingsSheet(
 }
 
 @Composable
+private fun SettingsAccordionRow(
+    icon: ImageVector,
+    iconBg: Color,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    expanded: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        label = "settings_accordion_arrow"
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 66.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = iconBg,
+            modifier = Modifier.size(40.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = Icons.Default.ExpandMore,
+            contentDescription = if (expanded) "طي" else "توسيع",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .size(22.dp)
+                .rotate(arrowRotation)
+        )
+    }
+}
+
+@Composable
+private fun SettingsNavigationRow(
+    icon: ImageVector,
+    iconBg: Color,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 66.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = iconBg,
+            modifier = Modifier.size(40.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+            contentDescription = "فتح $title",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
+@Composable
 private fun SettingsRateBox(
     title: String,
     isActive: Boolean,
@@ -729,16 +806,12 @@ private fun SettingsRateBox(
     onSave: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = if (isActive) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White,
         border = BorderStroke(
             width = if (isActive) 1.5.dp else 1.dp,
             color = if (isActive) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                MaterialTheme.colorScheme.primary
             } else {
                 MaterialTheme.colorScheme.outlineVariant
             }

@@ -644,7 +644,7 @@ fun DashboardScreen(
                                         "اضغط لتسجيل الدفعات أو تذكير العيادات عبر واتساب"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (totalReceivablesUsd > 0.01) a2.lowStockFg.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (totalReceivablesUsd > 0.01) a2.lowStockFg else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -682,8 +682,9 @@ fun DashboardScreen(
                             .testTag("dashboard_proforma_summary_card"),
                         shape = RoundedCornerShape(24.dp),
                         color = expressiveCardColor(),
-                        tonalElevation = 1.dp,
-                        border = BorderStroke(1.dp, a2.proformaAccent.copy(alpha = if (a2.isDark) 0.38f else 0.52f))
+                        tonalElevation = 0.dp,
+                        shadowElevation = 2.dp,
+                        border = BorderStroke(1.dp, a2.proformaAccent.copy(alpha = if (a2.isDark) 0.48f else 0.72f))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -753,8 +754,9 @@ fun DashboardScreen(
                                 .clickable(onClick = onOpenTeam)
                                 .testTag("dashboard_team_button"),
                             shape = RoundedCornerShape(22.dp),
-                            color = a2.proformaBg.copy(alpha = 0.72f),
-                            border = BorderStroke(1.dp, a2.brandAccentBright.copy(alpha = 0.55f))
+                            color = a2.proformaBg,
+                            shadowElevation = 1.dp,
+                            border = BorderStroke(1.dp, a2.proformaAccent.copy(alpha = 0.65f))
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -784,8 +786,9 @@ fun DashboardScreen(
                                 .testTag("dashboard_archive_button"),
                             shape = RoundedCornerShape(22.dp),
                             color = if (archivedCount > 0) a2.outOfStockBg else expressiveCardColor(),
+                            shadowElevation = 1.dp,
                             border = if (archivedCount > 0) {
-                                BorderStroke(1.dp, a2.outOfStockFg.copy(alpha = 0.35f))
+                                BorderStroke(1.dp, a2.outOfStockFg.copy(alpha = 0.55f))
                             } else expressiveCardBorder()
                         ) {
                             Column(
@@ -805,56 +808,6 @@ fun DashboardScreen(
                                     color = if (archivedCount > 0) a2.outOfStockFg else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable(onClick = onOpenBranding)
-                            .testTag("dashboard_branding_button"),
-                        shape = RoundedCornerShape(20.dp),
-                        color = expressiveCardColor(),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Palette,
-                                    contentDescription = "تخصيص شعار وألوان الشركة",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "شعار الشركة وألوان التطبيق",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "غيّر شعارك أو اسمك ليُطبع على الفواتير و PDF فوراً",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                text = "تخصيص",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
                         }
                     }
                 }
@@ -897,7 +850,7 @@ fun DashboardScreen(
                             value = "${products.size} صنف",
                             subtitle = "المخزون",
                             icon = Icons.Default.Inventory2,
-                            accentColor = a2.brandSoft,
+                            accentColor = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f),
                             onClick = onViewAllInventory
                         )
@@ -1066,7 +1019,8 @@ fun DashboardScreen(
                                         ),
                                     shape = RoundedCornerShape(24.dp),
                                     color = expressiveCardColor(),
-                                    tonalElevation = if (a2.isDark) 2.dp else 1.dp,
+                                    tonalElevation = 0.dp,
+                                    shadowElevation = 2.dp,
                                     border = expressiveCardBorder()
                                 ) {
                                     Column(
@@ -1112,7 +1066,8 @@ fun DashboardScreen(
                 Surface(
                     shape = RoundedCornerShape(28.dp),
                     color = expressiveCardColor(),
-                    tonalElevation = if (a2.isDark) 2.dp else 1.dp,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 2.dp,
                     border = expressiveCardBorder()
                 ) {
                     Column(

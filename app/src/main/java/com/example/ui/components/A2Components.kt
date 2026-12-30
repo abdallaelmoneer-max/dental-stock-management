@@ -119,9 +119,9 @@ fun ExpressiveAuroraBackground(
 ) {
     val a2 = LocalA2Colors.current
     val bg = MaterialTheme.colorScheme.background
-    val blueAlpha = if (a2.isDark) 0.24f else 0.14f
-    val cyanAlpha = if (a2.isDark) 0.16f else 0.11f
-    val goldAlpha = if (a2.isDark) 0.12f else 0.12f
+    val blueAlpha = if (a2.isDark) 0.24f else 0.08f
+    val cyanAlpha = if (a2.isDark) 0.16f else 0.06f
+    val goldAlpha = if (a2.isDark) 0.12f else 0.06f
 
     Box(
         modifier = modifier
@@ -165,17 +165,17 @@ fun ExpressiveAuroraBackground(
 fun expressiveCardColor(): Color {
     val a2 = LocalA2Colors.current
     return if (a2.isDark) {
-        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f)
+        MaterialTheme.colorScheme.surfaceContainerLow
     } else {
-        MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
+        Color.White
     }
 }
 
 @Composable
 fun expressiveCardBorder(alphaMultiplier: Float = 1f): BorderStroke {
     val a2 = LocalA2Colors.current
-    val base = if (a2.isDark) Color.White.copy(alpha = 0.08f * alphaMultiplier)
-    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f * alphaMultiplier)
+    val base = if (a2.isDark) Color.White.copy(alpha = 0.12f * alphaMultiplier)
+    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = (0.95f * alphaMultiplier).coerceIn(0f, 1f))
     return BorderStroke(1.dp, base)
 }
 
@@ -335,9 +335,9 @@ fun LiveFilterChip(
         interactionSource = interactionSource,
         colors = FilterChipDefaults.filterChipColors(
             containerColor = if (a2.isDark) {
-                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f)
+                MaterialTheme.colorScheme.surfaceContainer
             } else {
-                MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+                Color.White
             },
             labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -348,11 +348,11 @@ fun LiveFilterChip(
             enabled = true,
             selected = selected,
             borderColor = if (a2.isDark) {
-                Color.White.copy(alpha = 0.09f)
+                Color.White.copy(alpha = 0.14f)
             } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
+                MaterialTheme.colorScheme.outlineVariant
             },
-            selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = if (a2.isDark) 0.45f else 0.25f),
+            selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = if (a2.isDark) 0.55f else 0.45f),
             borderWidth = 1.dp,
             selectedBorderWidth = 1.dp
         ),
@@ -537,94 +537,74 @@ fun KpiMetricCard(
         modifier = cardModifier,
         shape = cardShape,
         color = expressiveCardColor(),
-        tonalElevation = if (a2.isDark) 2.dp else 1.dp,
+        tonalElevation = 0.dp,
         shadowElevation = if (a2.isDark) 0.dp else 2.dp,
         border = expressiveCardBorder()
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            // Subtle accent corner glow
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                accentColor.copy(alpha = if (a2.isDark) 0.14f else 0.08f),
-                                Color.Transparent
-                            ),
-                            center = Offset(0f, 0f),
-                            radius = 280f
-                        )
-                    )
-            )
-            Column(
-                modifier = Modifier.padding(15.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .graphicsLayer {
+                            scaleX = iconScale
+                            scaleY = iconScale
+                        }
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(accentColor.copy(alpha = if (a2.isDark) 0.24f else 0.14f)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .graphicsLayer {
-                                scaleX = iconScale
-                                scaleY = iconScale
-                            }
-                            .clip(RoundedCornerShape(15.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        accentColor.copy(alpha = if (a2.isDark) 0.28f else 0.18f),
-                                        accentColor.copy(alpha = if (a2.isDark) 0.14f else 0.08f)
-                                    )
-                                )
-                            ),
-                        contentAlignment = Alignment.Center
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = accentColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                if (subtitle != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = title,
-                            tint = accentColor,
-                            modifier = Modifier.size(22.dp)
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                         )
                     }
-                    if (subtitle != null) {
-                        Surface(
-                            shape = CircleShape,
-                            color = accentColor.copy(alpha = if (a2.isDark) 0.19f else 0.11f)
-                        ) {
-                            Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = accentColor,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = value,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

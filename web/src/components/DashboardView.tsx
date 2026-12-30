@@ -270,7 +270,7 @@ export function DashboardView({
           <div className="flex items-center gap-3">
             <Wallet className="h-6 w-6" />
             <div>
-              <p className="text-xs font-bold opacity-90">
+              <p className="text-xs font-bold">
                 الديون والآجل ({debtorsCount} عميل)
               </p>
               <p className="text-base font-extrabold">
@@ -294,7 +294,7 @@ export function DashboardView({
           <div className="flex items-center gap-3">
             <Users className="h-6 w-6" />
             <div>
-              <p className="text-xs font-bold opacity-85">
+              <p className="text-xs font-bold">
                 الإدارة • {teamCount} أدمن
               </p>
               <p className="font-latin text-base font-extrabold tracking-widest">
@@ -322,7 +322,7 @@ export function DashboardView({
           <div className="flex items-center gap-3">
             <Archive className="h-6 w-6" />
             <div>
-              <p className="text-xs font-bold opacity-85">أرشيف المحذوفات</p>
+              <p className="text-xs font-bold">أرشيف المحذوفات</p>
               <p className="text-base font-extrabold">
                 {archivedCount} فاتورة محفوظة
               </p>
@@ -392,14 +392,14 @@ export function DashboardView({
           }
         >
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/60">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white">
               <CalendarClock className="h-5 w-5" />
             </div>
             <div>
               <p className="text-sm font-extrabold">
                 تنبيه صلاحية الأصناف
               </p>
-              <p className="text-xs font-bold opacity-90">
+              <p className="text-xs font-bold">
                 {expiredCount > 0 && `${expiredCount} منتهي الصلاحية`}
                 {expiredCount > 0 && expiringSoonCount > 0 && " • "}
                 {expiringSoonCount > 0 &&

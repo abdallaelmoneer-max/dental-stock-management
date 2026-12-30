@@ -18,9 +18,9 @@
   --bg-surface-container: #e9f2f3;
   --bg-surface-high: #dde9eb;
   --text-primary: #0b1c2c;
-  --text-secondary: #4a6070;
-  --border-subtle: #cfe0e3;
-  --border-glass: rgba(255, 255, 255, 0.85);
+  --text-secondary: #3f5565;
+  --border-subtle: #c2d4da;
+  --border-glass: rgba(255, 255, 255, 0.95);
   --primary: #008b74;
   --on-primary: #ffffff;
   --primary-container: #d8f2ed;
@@ -28,54 +28,20 @@
 
   --in-fg: #0b7a53;
   --in-bg: #dcf5ec;
-  --low-fg: #b26300;
-  --low-bg: #fff0d6;
-  --out-fg: #c22d2d;
-  --out-bg: #fce6e6;
-  --proforma-bg: #e3f5fa;
+  --low-fg: #a15800;
+  --low-bg: #ffefd0;
+  --out-fg: #b92626;
+  --out-bg: #fde4e4;
+  --proforma-bg: #e1f4fa;
   --proforma-fg: #063e52;
   --proforma-accent: #00a9ce;
 
-  --aurora-blue: rgba(0, 169, 206, 0.16);
-  --aurora-cyan: rgba(0, 139, 116, 0.16);
-  --aurora-gold: rgba(11, 28, 44, 0.08);
-  --card-shadow: 0 2px 12px rgba(11, 28, 44, 0.07);
-  --nav-bg: rgba(255, 255, 255, 0.94);
-  --nav-border: rgba(0, 139, 116, 0.25);
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg-canvas: #07131e;
-  --bg-card: #0e1f2f;
-  --bg-surface-low: #122638;
-  --bg-surface-container: #162e42;
-  --bg-surface-high: #1e3a52;
-  --text-primary: #edf6f8;
-  --text-secondary: #9bb5c4;
-  --border-subtle: #203b52;
-  --border-glass: rgba(255, 255, 255, 0.11);
-  --primary: #2fd1b4;
-  --on-primary: #052620;
-  --primary-container: #0b4a40;
-  --on-primary-container: #c7f7ed;
-
-  --in-fg: #66dba6;
-  --in-bg: #103828;
-  --low-fg: #ffca6b;
-  --low-bg: #3e2a09;
-  --out-fg: #ff9393;
-  --out-bg: #42181b;
-  --proforma-bg: #0c3547;
-  --proforma-fg: #bfeefa;
-  --proforma-accent: #38c7e8;
-
-  --aurora-blue: rgba(0, 169, 206, 0.2);
-  --aurora-cyan: rgba(0, 139, 116, 0.2);
-  --aurora-gold: rgba(11, 28, 44, 0.25);
-  --card-shadow: 0 2px 14px rgba(0, 0, 0, 0.3);
-  --nav-bg: rgba(14, 31, 47, 0.94);
-  --nav-border: rgba(47, 209, 180, 0.2);
+  --aurora-blue: rgba(0, 169, 206, 0.08);
+  --aurora-cyan: rgba(0, 139, 116, 0.07);
+  --aurora-gold: rgba(11, 28, 44, 0.04);
+  --card-shadow: 0 2px 10px rgba(11, 28, 44, 0.06);
+  --nav-bg: #ffffff;
+  --nav-border: #c2d4da;
 }
 
 * {

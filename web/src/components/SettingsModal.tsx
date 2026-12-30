@@ -5,11 +5,11 @@ import {
   CalendarClock,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
   Landmark,
   LogOut,
-  Moon,
   PlusCircle,
-  Sun,
   UserCheck,
   Users,
 } from "lucide-react";
@@ -24,6 +24,8 @@ import {
 } from "../types/models";
 import { ModalShell } from "./BrandUI";
 
+type SettingsSection = "NONE" | "CURRENCY" | "EXPIRY" | "ACCOUNT";
+
 export function SettingsModal({
   companyName,
   userEmail,
@@ -37,12 +39,10 @@ export function SettingsModal({
   exchangeRate,
   egpExchangeRate,
   expiryAlertDays,
-  theme,
   onUpdateBaseCurrency,
   onUpdateUsdRate,
   onUpdateEgpRate,
   onUpdateExpiryAlertDays,
-  onToggleTheme,
   onOpenCompanySettings,
   onOpenTeam,
   onSelectCompany,
@@ -62,12 +62,10 @@ export function SettingsModal({
   exchangeRate: number;
   egpExchangeRate: number;
   expiryAlertDays: number;
-  theme: "light" | "dark";
   onUpdateBaseCurrency: (curr: ForeignCurrency) => void;
   onUpdateUsdRate: (rate: number) => void;
   onUpdateEgpRate: (rate: number) => void;
   onUpdateExpiryAlertDays: (days: number) => void;
-  onToggleTheme: () => void;
   onOpenCompanySettings: () => void;
   onOpenTeam: () => void;
   onSelectCompany: (id: string) => void;
@@ -75,6 +73,8 @@ export function SettingsModal({
   onSignOut: () => void;
   onClose: () => void;
 }) {
+  const [expanded, setExpanded] = useState<SettingsSection>("NONE");
+
   const safeUsdRate = exchangeRate > 0 ? exchangeRate : DEFAULT_USD_RATE;
   const safeEgpRate = egpExchangeRate > 0 ? egpExchangeRate : DEFAULT_EGP_RATE;
   const safeAlertDays =
@@ -122,6 +122,20 @@ export function SettingsModal({
   const alertDirty =
     Number.isFinite(parsedAlertDraft) && parsedAlertDraft !== safeAlertDays;
 
+  const currencySummary =
+    baseCurrency === "USD"
+      ? `USD ($) • 1 $ = ${fmtNum(safeUsdRate)} ج.س`
+      : `EGP (ج.م) • 1 ج.م = ${fmtNum(safeEgpRate)} ج.س`;
+
+  const roleShort = isOwner ? "مالك الشركة" : "منضم بكود";
+  const accountSummary = [userEmail || userDisplayName, roleShort]
+    .filter(Boolean)
+    .join(" • ");
+
+  const toggle = (target: SettingsSection) => {
+    setExpanded((prev) => (prev === target ? "NONE" : target));
+  };
+
   const submitRate = (currency: ForeignCurrency) => {
     const raw = currency === "USD" ? usdDraft.trim() : egpDraft.trim();
     const parsed = Number.parseFloat(raw);
@@ -159,448 +173,407 @@ export function SettingsModal({
       maxWidth="max-w-lg"
     >
       <div className="flex flex-col gap-4">
-        {/* 1. Reference Currency & Exchange Rates */}
-        <section
-          className="flex flex-col gap-3 rounded-3xl border p-4"
-          style={{
-            background: "var(--bg-surface-low)",
-            borderColor: "var(--border-subtle)",
-          }}
+        {/* Unified Opaque List Menu */}
+        <div
+          className="overflow-hidden rounded-3xl border bg-white shadow-xs"
+          style={{ borderColor: "var(--border-subtle)" }}
         >
-          <div className="flex items-center gap-2.5">
+          {/* 1. Expandable: Currency & Exchange Rates */}
+          <AccordionRow
+            icon={<ArrowLeftRight className="h-5 w-5" />}
+            iconStyle={{
+              background: "var(--primary-container)",
+              color: "var(--on-primary-container)",
+            }}
+            title="العملة وأسعار الصرف"
+            subtitle={currencySummary}
+            expanded={expanded === "CURRENCY"}
+            onClick={() => toggle("CURRENCY")}
+          />
+          {expanded === "CURRENCY" && (
             <div
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+              className="flex flex-col gap-3 border-t p-4"
               style={{
-                background: "var(--primary-container)",
-                color: "var(--on-primary-container)",
+                background: "var(--bg-surface-low)",
+                borderColor: "var(--border-subtle)",
               }}
             >
-              <ArrowLeftRight className="h-4 w-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-extrabold">
-                العملة المرجعية وأسعار الصرف
-              </h3>
-              <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+              <p
+                className="text-xs leading-relaxed"
+                style={{ color: "var(--text-secondary)" }}
+              >
                 تغيير العملة أو السعر ينطبق على الفواتير والأصناف الجديدة فقط مع
                 الاحتفاظ بالقديم كما هو.
               </p>
+
+              <div
+                className="grid grid-cols-2 gap-1.5 rounded-2xl border bg-white p-1"
+                style={{ borderColor: "var(--border-subtle)" }}
+              >
+                {(["USD", "EGP"] as const).map((curr) => {
+                  const isActive = baseCurrency === curr;
+                  return (
+                    <button
+                      key={curr}
+                      type="button"
+                      onClick={() => {
+                        if (!isActive) onUpdateBaseCurrency(curr);
+                      }}
+                      className="press-spring flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-extrabold cursor-pointer"
+                      style={{
+                        background: isActive ? "var(--primary)" : "transparent",
+                        color: isActive
+                          ? "var(--on-primary)"
+                          : "var(--text-primary)",
+                      }}
+                    >
+                      {isActive && <Check className="h-3.5 w-3.5" />}
+                      <span>
+                        {curr === "USD" ? "دولار (USD $)" : "جنيه مصري (ج.م)"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <RateEquationField
+                currency="USD"
+                label="الدولار الأمريكي"
+                equationPrefix="1 $ ="
+                isActive={baseCurrency === "USD"}
+                draft={usdDraft}
+                savedRate={safeUsdRate}
+                dirty={usdDirty}
+                error={usdError}
+                onDraftChange={(v) => {
+                  setUsdDraft(v);
+                  setUsdError(null);
+                }}
+                onSave={() => submitRate("USD")}
+              />
+
+              <RateEquationField
+                currency="EGP"
+                label="الجنيه المصري"
+                equationPrefix="1 ج.م ="
+                isActive={baseCurrency === "EGP"}
+                draft={egpDraft}
+                savedRate={safeEgpRate}
+                dirty={egpDirty}
+                error={egpError}
+                onDraftChange={(v) => {
+                  setEgpDraft(v);
+                  setEgpError(null);
+                }}
+                onSave={() => submitRate("EGP")}
+              />
             </div>
-          </div>
+          )}
 
+          {/* 2. Expandable: Expiry Alert Window */}
           <div
-            className="grid grid-cols-2 gap-1.5 rounded-2xl border p-1"
-            style={{
-              background: "var(--bg-card)",
-              borderColor: "var(--border-subtle)",
-            }}
+            className="border-t"
+            style={{ borderColor: "var(--border-subtle)" }}
           >
-            {(["USD", "EGP"] as const).map((curr) => {
-              const isActive = baseCurrency === curr;
-              return (
-                <button
-                  key={curr}
-                  type="button"
-                  onClick={() => {
-                    if (!isActive) onUpdateBaseCurrency(curr);
-                  }}
-                  className="press-spring flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-extrabold cursor-pointer"
-                  style={{
-                    background: isActive ? "var(--primary)" : "transparent",
-                    color: isActive
-                      ? "var(--on-primary)"
-                      : "var(--text-primary)",
-                  }}
-                >
-                  {isActive && <Check className="h-3.5 w-3.5" />}
-                  <span>
-                    {curr === "USD" ? "دولار (USD $)" : "جنيه مصري (EGP ج.م)"}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <RateEquationField
-            currency="USD"
-            label="الدولار الأمريكي"
-            equationPrefix="1 $ ="
-            isActive={baseCurrency === "USD"}
-            draft={usdDraft}
-            savedRate={safeUsdRate}
-            dirty={usdDirty}
-            error={usdError}
-            onDraftChange={(v) => {
-              setUsdDraft(v);
-              setUsdError(null);
-            }}
-            onSave={() => submitRate("USD")}
-          />
-
-          <RateEquationField
-            currency="EGP"
-            label="الجنيه المصري"
-            equationPrefix="1 ج.م ="
-            isActive={baseCurrency === "EGP"}
-            draft={egpDraft}
-            savedRate={safeEgpRate}
-            dirty={egpDirty}
-            error={egpError}
-            onDraftChange={(v) => {
-              setEgpDraft(v);
-              setEgpError(null);
-            }}
-            onSave={() => submitRate("EGP")}
-          />
-        </section>
-
-        {/* 2. Expiry Alert Window */}
-        <section
-          className="flex flex-col gap-3 rounded-3xl border p-4"
-          style={{
-            background: "var(--bg-surface-low)",
-            borderColor: "var(--border-subtle)",
-          }}
-        >
-          <div className="flex items-center gap-2.5">
-            <div
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
-              style={{
+            <AccordionRow
+              icon={<CalendarClock className="h-5 w-5" />}
+              iconStyle={{
                 background: "var(--low-bg)",
                 color: "var(--low-fg)",
               }}
-            >
-              <CalendarClock className="h-4 w-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-extrabold">
-                تنبيهات صلاحية الانتهاء
-              </h3>
-              <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                إظهار تنبيه للأصناف التي تنتهي خلال {safeAlertDays} يوماً أو أقل.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-4 gap-1.5">
-            {[30, 60, 90, 120].map((preset) => {
-              const active = safeAlertDays === preset;
-              return (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => submitAlertDays(preset)}
-                  className="press-spring min-h-[42px] rounded-xl border text-xs font-extrabold cursor-pointer"
-                  style={{
-                    background: active ? "var(--primary)" : "var(--bg-card)",
-                    color: active ? "var(--on-primary)" : "var(--text-primary)",
-                    borderColor: active
-                      ? "var(--primary)"
-                      : "var(--border-subtle)",
-                  }}
-                >
-                  {preset} يوم
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span
-              className="shrink-0 text-xs font-bold"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              مدة مخصصة:
-            </span>
-            <input
-              type="number"
-              min={1}
-              max={365}
-              dir="ltr"
-              value={alertDraft}
-              onChange={(e) => {
-                setAlertDraft(e.target.value);
-                setAlertError(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") submitAlertDays();
-              }}
-              className="font-latin min-h-[44px] min-w-0 flex-1 rounded-xl border px-3 text-sm font-extrabold outline-none"
-              style={{
-                background: "var(--bg-card)",
-                borderColor: alertError
-                  ? "var(--out-fg)"
-                  : "var(--border-subtle)",
-                color: "var(--text-primary)",
-              }}
+              title="تنبيهات صلاحية الانتهاء"
+              subtitle={`قبل ${safeAlertDays} يوماً`}
+              expanded={expanded === "EXPIRY"}
+              onClick={() => toggle("EXPIRY")}
             />
-            <span
-              className="shrink-0 text-xs font-bold"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              يوم
-            </span>
-            <button
-              type="button"
-              disabled={!alertDirty}
-              onClick={() => submitAlertDays()}
-              className="press-spring min-h-[44px] shrink-0 rounded-full px-4 text-xs font-extrabold cursor-pointer disabled:opacity-40"
-              style={{
-                background: "var(--primary)",
-                color: "var(--on-primary)",
-              }}
-            >
-              حفظ
-            </button>
-          </div>
-          {alertError && (
-            <p
-              className="text-[11px] font-bold"
-              style={{ color: "var(--out-fg)" }}
-            >
-              {alertError}
-            </p>
-          )}
-        </section>
+            {expanded === "EXPIRY" && (
+              <div
+                className="flex flex-col gap-3 border-t p-4"
+                style={{
+                  background: "var(--bg-surface-low)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                <p
+                  className="text-xs"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  إظهار تنبيه للأصناف التي تنتهي خلال {safeAlertDays} يوماً أو
+                  أقل.
+                </p>
 
-        {/* 3. Theme Toggle (Device-local) */}
-        <section
-          className="flex items-center justify-between gap-3 rounded-3xl border p-4"
-          style={{
-            background: "var(--bg-surface-low)",
-            borderColor: "var(--border-subtle)",
-          }}
-        >
-          <div className="flex items-center gap-2.5">
-            <div
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
-              style={{
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[30, 60, 90, 120].map((preset) => {
+                    const active = safeAlertDays === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => submitAlertDays(preset)}
+                        className="press-spring min-h-[44px] rounded-xl border text-xs font-extrabold cursor-pointer"
+                        style={{
+                          background: active ? "var(--primary)" : "#ffffff",
+                          color: active
+                            ? "var(--on-primary)"
+                            : "var(--text-primary)",
+                          borderColor: active
+                            ? "var(--primary)"
+                            : "var(--border-subtle)",
+                        }}
+                      >
+                        {preset} يوم
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span
+                    className="shrink-0 text-xs font-bold"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    مدة مخصصة:
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={365}
+                    dir="ltr"
+                    value={alertDraft}
+                    onChange={(e) => {
+                      setAlertDraft(e.target.value);
+                      setAlertError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") submitAlertDays();
+                    }}
+                    className="font-latin min-h-[44px] min-w-0 flex-1 rounded-xl border bg-white px-3 text-sm font-extrabold outline-none"
+                    style={{
+                      borderColor: alertError
+                        ? "var(--out-fg)"
+                        : "var(--border-subtle)",
+                      color: "var(--text-primary)",
+                    }}
+                  />
+                  <span
+                    className="shrink-0 text-xs font-bold"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    يوم
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!alertDirty}
+                    onClick={() => submitAlertDays()}
+                    className="press-spring min-h-[44px] shrink-0 rounded-full px-4 text-xs font-extrabold cursor-pointer disabled:opacity-40"
+                    style={{
+                      background: "var(--primary)",
+                      color: "var(--on-primary)",
+                    }}
+                  >
+                    حفظ
+                  </button>
+                </div>
+                {alertError && (
+                  <p
+                    className="text-[11px] font-bold"
+                    style={{ color: "var(--out-fg)" }}
+                  >
+                    {alertError}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* 3. Navigation Row: Company Customization */}
+          <div
+            className="border-t"
+            style={{ borderColor: "var(--border-subtle)" }}
+          >
+            <NavRow
+              icon={<Landmark className="h-5 w-5" />}
+              iconStyle={{
                 background: "var(--primary-container)",
                 color: "var(--on-primary-container)",
               }}
-            >
-              {theme === "dark" ? (
-                <Moon className="h-4 w-4" />
-              ) : (
-                <Sun className="h-4 w-4" />
-              )}
-            </div>
-            <div>
-              <h3 className="text-sm font-extrabold">المظهر</h3>
-              <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                {theme === "dark" ? "الوضع الليلي مفعّل" : "الوضع النهاري مفعّل"}
-              </p>
-            </div>
+              title="تخصيص الشركة"
+              subtitle="الاسم وحساب بنكك"
+              onClick={() => {
+                onClose();
+                onOpenCompanySettings();
+              }}
+            />
           </div>
 
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            className="press-spring flex min-h-[44px] items-center gap-2 rounded-full border px-4 text-xs font-extrabold cursor-pointer"
-            style={{
-              background: "var(--bg-card)",
-              borderColor: "var(--primary)",
-              color: "var(--primary)",
-            }}
+          {/* 4. Navigation Row: Team & Invite Code */}
+          <div
+            className="border-t"
+            style={{ borderColor: "var(--border-subtle)" }}
           >
-            {theme === "dark" ? (
-              <>
-                <Sun className="h-4 w-4" />
-                <span>تبديل للنهاري</span>
-              </>
-            ) : (
-              <>
-                <Moon className="h-4 w-4" />
-                <span>تبديل لليلي</span>
-              </>
-            )}
-          </button>
-        </section>
-
-        {/* 4. Company Customization & Team */}
-        <section
-          className="flex flex-col gap-2 rounded-3xl border p-4"
-          style={{
-            background: "var(--bg-surface-low)",
-            borderColor: "var(--border-subtle)",
-          }}
-        >
-          <h3 className="px-1 text-sm font-extrabold">إدارة الشركة والفريق</h3>
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenCompanySettings();
-            }}
-            className="press-spring flex min-h-[50px] w-full items-center justify-between rounded-2xl border px-3.5 text-right text-xs font-extrabold cursor-pointer"
-            style={{
-              background: "var(--bg-card)",
-              borderColor: "var(--border-subtle)",
-            }}
-          >
-            <span className="flex items-center gap-2.5">
-              <Landmark
-                className="h-4 w-4"
-                style={{ color: "var(--primary)" }}
-              />
-              <span>تخصيص الشركة وحساب بنكك</span>
-            </span>
-            <span style={{ color: "var(--primary)" }}>فتح</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenTeam();
-            }}
-            className="press-spring flex min-h-[50px] w-full items-center justify-between rounded-2xl border px-3.5 text-right text-xs font-extrabold cursor-pointer"
-            style={{
-              background: "var(--bg-card)",
-              borderColor: "var(--border-subtle)",
-            }}
-          >
-            <span className="flex items-center gap-2.5">
-              <Users className="h-4 w-4" style={{ color: "var(--primary)" }} />
-              <span>
-                الفريق وكود الدعوة {inviteCode ? `(${inviteCode})` : ""}
-              </span>
-            </span>
-            <span style={{ color: "var(--primary)" }}>عرض</span>
-          </button>
-        </section>
-
-        {/* 5. Account, Role Badge, Branches & Sign Out */}
-        <section
-          className="flex flex-col gap-3 rounded-3xl border p-4"
-          style={{
-            background: "var(--bg-surface-low)",
-            borderColor: "var(--border-subtle)",
-          }}
-        >
-          <div className="flex items-start gap-3">
-            <div
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
-              style={{
-                background: isOwner
-                  ? "var(--proforma-bg)"
-                  : "var(--primary-container)",
-                color: isOwner
-                  ? "var(--proforma-fg)"
-                  : "var(--on-primary-container)",
+            <NavRow
+              icon={<Users className="h-5 w-5" />}
+              iconStyle={{
+                background: "var(--proforma-bg)",
+                color: "var(--proforma-fg)",
               }}
-            >
-              <UserCheck className="h-5 w-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-extrabold">
-                {userDisplayName || "مستخدم DentStock"}
-              </p>
-              <p
-                className="font-latin truncate text-xs"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                {userEmail}
-              </p>
-              <span
-                className="mt-1.5 inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-extrabold"
+              title="الفريق وكود الدعوة"
+              subtitle={
+                inviteCode
+                  ? `كود الدعوة: ${inviteCode}`
+                  : "إدارة الأدمنز والأعضاء"
+              }
+              onClick={() => {
+                onClose();
+                onOpenTeam();
+              }}
+            />
+          </div>
+
+          {/* 5. Expandable: Account & Branches */}
+          <div
+            className="border-t"
+            style={{ borderColor: "var(--border-subtle)" }}
+          >
+            <AccordionRow
+              icon={<UserCheck className="h-5 w-5" />}
+              iconStyle={{
+                background: "var(--bg-surface-container)",
+                color: "var(--text-primary)",
+              }}
+              title="الحساب والفروع"
+              subtitle={accountSummary || "بيانات الدخول والشركات"}
+              expanded={expanded === "ACCOUNT"}
+              onClick={() => toggle("ACCOUNT")}
+            />
+            {expanded === "ACCOUNT" && (
+              <div
+                className="flex flex-col gap-3 border-t p-4"
                 style={{
-                  background: isOwner ? "var(--proforma-bg)" : "var(--in-bg)",
-                  color: isOwner ? "var(--proforma-fg)" : "var(--in-fg)",
+                  background: "var(--bg-surface-low)",
+                  borderColor: "var(--border-subtle)",
                 }}
               >
-                {isOwner
-                  ? "مسجل كمالك الشركة (بالإيميل)"
-                  : "منضم كفرد / أدمن (بكود الدعوة)"}
-              </span>
-            </div>
-          </div>
-
-          {companies.length > 1 && (
-            <div className="flex flex-col gap-1.5">
-              <p
-                className="text-[11px] font-bold"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                تبديل الشركة أو الفرع:
-              </p>
-              {companies.map((cmp) => {
-                const selected = cmp.companyId === activeCompanyId;
-                return (
-                  <button
-                    key={cmp.companyId}
-                    type="button"
-                    disabled={!cmp.isActive}
-                    onClick={() => {
-                      onSelectCompany(cmp.companyId);
-                      onClose();
-                    }}
-                    className="press-spring flex min-h-[48px] w-full items-center gap-2.5 rounded-2xl border px-3 text-right cursor-pointer disabled:opacity-50"
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-extrabold">
+                    {userDisplayName || "مستخدم DentStock"}
+                  </p>
+                  {userEmail && (
+                    <p
+                      className="font-latin truncate text-xs"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      {userEmail}
+                    </p>
+                  )}
+                  <span
+                    className="mt-2 inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-extrabold"
                     style={{
-                      background: selected
+                      background: isOwner
                         ? "var(--primary-container)"
-                        : "var(--bg-card)",
-                      borderColor: selected
-                        ? "var(--primary)"
-                        : "var(--border-subtle)",
+                        : "var(--in-bg)",
+                      color: isOwner
+                        ? "var(--on-primary-container)"
+                        : "var(--in-fg)",
                     }}
                   >
-                    <Building2
-                      className="h-4 w-4 shrink-0"
-                      style={{ color: "var(--primary)" }}
-                    />
-                    <span className="min-w-0 flex-1 truncate text-xs font-extrabold">
-                      {cmp.companyName}
-                    </span>
-                    {selected && (
-                      <CheckCircle2
-                        className="h-4 w-4 shrink-0"
-                        style={{ color: "var(--primary)" }}
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+                    {isOwner
+                      ? "مسجل كمالك الشركة (بالإيميل)"
+                      : "منضم كفرد / أدمن (بكود الدعوة)"}
+                  </span>
+                </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onAddOrJoinCompany();
-            }}
-            className="press-spring flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full text-xs font-extrabold cursor-pointer"
-            style={{
-              background: "var(--primary)",
-              color: "var(--on-primary)",
-            }}
-          >
-            <PlusCircle className="h-4 w-4" />
-            <span>
-              {canCreateNewCompany
-                ? "إضافة فرع / شركة جديدة أو الانضمام بكود"
-                : "الانضمام بكود دعوة أو ترقية الباقة"}
-            </span>
-          </button>
+                {companies.length > 1 && (
+                  <div
+                    className="flex flex-col gap-1.5 border-t pt-3"
+                    style={{ borderColor: "var(--border-subtle)" }}
+                  >
+                    <p
+                      className="text-[11px] font-bold"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      تبديل الشركة أو الفرع:
+                    </p>
+                    {companies.map((cmp) => {
+                      const selected = cmp.companyId === activeCompanyId;
+                      return (
+                        <button
+                          key={cmp.companyId}
+                          type="button"
+                          disabled={!cmp.isActive}
+                          onClick={() => {
+                            onSelectCompany(cmp.companyId);
+                            onClose();
+                          }}
+                          className="press-spring flex min-h-[48px] w-full items-center gap-2.5 rounded-2xl border px-3 text-right cursor-pointer disabled:opacity-50"
+                          style={{
+                            background: selected
+                              ? "var(--primary-container)"
+                              : "#ffffff",
+                            borderColor: selected
+                              ? "var(--primary)"
+                              : "var(--border-subtle)",
+                          }}
+                        >
+                          <Building2
+                            className="h-4 w-4 shrink-0"
+                            style={{ color: "var(--primary)" }}
+                          />
+                          <span className="min-w-0 flex-1 truncate text-xs font-extrabold">
+                            {cmp.companyName}
+                          </span>
+                          {selected && (
+                            <CheckCircle2
+                              className="h-4 w-4 shrink-0"
+                              style={{ color: "var(--primary)" }}
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onSignOut();
-            }}
-            className="press-spring flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full border text-xs font-extrabold cursor-pointer"
-            style={{
-              background: "var(--bg-card)",
-              borderColor: "var(--out-fg)",
-              color: "var(--out-fg)",
-            }}
-          >
-            <LogOut className="h-4 w-4" />
-            <span>تسجيل الخروج</span>
-          </button>
-        </section>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onAddOrJoinCompany();
+                  }}
+                  className="press-spring flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full text-xs font-extrabold cursor-pointer"
+                  style={{
+                    background: "var(--primary)",
+                    color: "var(--on-primary)",
+                  }}
+                >
+                  <PlusCircle className="h-4 w-4" />
+                  <span>
+                    {canCreateNewCompany
+                      ? "إضافة شركة / فرع جديد"
+                      : "الانضمام بكود دعوة"}
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Clean Sign Out Action */}
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onSignOut();
+          }}
+          className="press-spring flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full border bg-white text-sm font-extrabold cursor-pointer"
+          style={{
+            borderColor: "var(--out-fg)",
+            color: "var(--out-fg)",
+          }}
+        >
+          <LogOut className="h-4 w-4" />
+          <span>تسجيل الخروج</span>
+        </button>
       </div>
 
       {confirmJump && (
@@ -628,7 +601,7 @@ export function SettingsModal({
               <button
                 type="button"
                 onClick={() => setConfirmJump(null)}
-                className="min-h-[48px] flex-1 rounded-full border text-sm font-bold cursor-pointer"
+                className="min-h-[48px] flex-1 rounded-full border bg-white text-sm font-bold cursor-pointer"
                 style={{ borderColor: "var(--border-subtle)" }}
               >
                 إلغاء
@@ -656,6 +629,94 @@ export function SettingsModal({
         </ModalShell>
       )}
     </ModalShell>
+  );
+}
+
+function AccordionRow({
+  icon,
+  iconStyle,
+  title,
+  subtitle,
+  expanded,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  iconStyle: React.CSSProperties;
+  title: string;
+  subtitle: string;
+  expanded: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex min-h-[68px] w-full items-center gap-3 bg-white px-4 py-3 text-right transition-colors hover:bg-[#f5f9fa] cursor-pointer"
+    >
+      <span
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+        style={iconStyle}
+      >
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-extrabold">{title}</span>
+        <span
+          className="block truncate text-xs font-semibold"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          {subtitle}
+        </span>
+      </span>
+      <ChevronDown
+        className={`h-5 w-5 shrink-0 transition-transform duration-200 ${
+          expanded ? "rotate-180" : ""
+        }`}
+        style={{ color: "var(--text-secondary)" }}
+      />
+    </button>
+  );
+}
+
+function NavRow({
+  icon,
+  iconStyle,
+  title,
+  subtitle,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  iconStyle: React.CSSProperties;
+  title: string;
+  subtitle: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex min-h-[68px] w-full items-center gap-3 bg-white px-4 py-3 text-right transition-colors hover:bg-[#f5f9fa] cursor-pointer"
+    >
+      <span
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+        style={iconStyle}
+      >
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-extrabold">{title}</span>
+        <span
+          className="block truncate text-xs font-semibold"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          {subtitle}
+        </span>
+      </span>
+      <ChevronLeft
+        className="h-5 w-5 shrink-0"
+        style={{ color: "var(--text-secondary)" }}
+      />
+    </button>
   );
 }
 
@@ -691,15 +752,12 @@ function RateEquationField({
 
   return (
     <div
-      className="flex flex-col gap-2 rounded-2xl border-[1.5px] p-3"
+      className="flex flex-col gap-2 rounded-2xl border-[1.5px] bg-white p-3"
       style={{
-        background: isActive
-          ? "color-mix(in srgb, var(--primary) 8%, var(--bg-card))"
-          : "var(--bg-card)",
         borderColor: error
           ? "var(--out-fg)"
           : isActive
-            ? "color-mix(in srgb, var(--primary) 55%, transparent)"
+            ? "var(--primary)"
             : "var(--border-subtle)",
       }}
     >
@@ -742,7 +800,7 @@ function RateEquationField({
             borderColor: error
               ? "var(--out-fg)"
               : isActive
-                ? "color-mix(in srgb, var(--primary) 45%, transparent)"
+                ? "var(--primary)"
                 : "var(--border-subtle)",
             color: "var(--text-primary)",
           }}

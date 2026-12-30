@@ -332,7 +332,7 @@ private val AppShapes = Shapes(
 
 @Composable
 fun A2DentalTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = false,
     primaryColorHex: String? = null,
     accentColorHex: String? = null,
     content: @Composable () -> Unit
