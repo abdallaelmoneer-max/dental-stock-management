@@ -106,7 +106,9 @@ export function OnboardingView({
             ) : (
               <Lock className="h-4 w-4" />
             )}
-            <span>إنشاء شركة جديدة</span>
+            <span>
+              {canGoBack ? "شركة / فرع جديد" : "إنشاء شركة (بالإيميل)"}
+            </span>
           </button>
           <button
             type="button"
@@ -124,7 +126,7 @@ export function OnboardingView({
             }}
           >
             <UserPlus className="h-4 w-4" />
-            <span>انضمام كأدمن</span>
+            <span>انضمام كفرد بكود</span>
           </button>
         </div>
 
@@ -177,15 +179,17 @@ export function OnboardingView({
             <>
               <div>
                 <h2 className="text-base font-extrabold">
-                  إنشاء شركة أو فرع جديد
+                  {canGoBack
+                    ? "إضافة شركة أو فرع جديد"
+                    : "تسجيل شركة جديدة باسمك (بالإيميل)"}
                 </h2>
                 <p
                   className="mt-1 text-xs leading-relaxed"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  ستصبح أنت أدمن الشركة بصلاحية كاملة، وسيتم إنشاء كود دعوة من
-                  6 أحرف لإضافة باقي الأدمنز (شخصين أو ثلاثة أو أكثر) بنفس
-                  الصلاحيات.
+                  {canGoBack
+                    ? "أضف فرعاً أو شركة إضافية مرتبطة بحسابك، وسيتم توليد كود دعوة مستقل لفريق العمل."
+                    : "سيتم ربط الشركة بحساب Google الحالي كمالك، مع توليد كود دعوة من 6 أحرف لإضافة أفراد الفريق لاحقاً."}
                 </p>
               </div>
               <input
@@ -270,14 +274,14 @@ export function OnboardingView({
             <>
               <div>
                 <h2 className="text-base font-extrabold">
-                  الانضمام إلى شركة كأدمن
+                  الانضمام كفرد إلى شركة قائمة
                 </h2>
                 <p
                   className="mt-1 text-xs leading-relaxed"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  أدخل كود الدعوة المكون من 6 أحرف للحصول على صلاحية أدمن كاملة
-                  (إضافة وتعديل وحذف الأصناف وإدارة الفواتير والإعدادات).
+                  أدخل كود الدعوة المكون من 6 أحرف الذي حصلت عليه من مالك الشركة
+                  للانضمام مباشرة والعمل ضمن الفريق.
                 </p>
               </div>
               <input

@@ -762,3 +762,162 @@ test("Founder email is case-insensitive and 1-company-per-email quota unlocks af
     })
   );
 });
+
+test("Multi-currency (USD/EGP), expiryAlertDays, product expiryDate & multi-currency invoices succeed for owner and active admin", async () => {
+  await seedCompanyAndFounder();
+  await joinAsAdmin(ADMIN2_UID, "Admin 2");
+  const admin1Db = testEnv.authenticatedContext(ADMIN1_UID).firestore();
+  const admin2Db = testEnv.authenticatedContext(ADMIN2_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(OTHER_COMPANY_ADMIN).firestore();
+  const now = ts(-1000);
+
+  // Owner switches baseCurrency to EGP and updates egpExchangeRate & expiryAlertDays
+  await assertSucceeds(
+    admin1Db.collection("companies").doc(COMPANY_ID).update({
+      baseCurrency: "EGP",
+      egpExchangeRate: 53.5,
+      expiryAlertDays: 90,
+      updatedAt: ts(-500),
+    })
+  );
+
+  // Invited active admin can switch back to USD and adjust expiryAlertDays
+  await assertSucceeds(
+    admin2Db.collection("companies").doc(COMPANY_ID).update({
+      baseCurrency: "USD",
+      egpExchangeRate: 55.0,
+      expiryAlertDays: 60,
+      updatedAt: ts(-400),
+    })
+  );
+
+  // Invalid currency, non-positive rate, out-of-range expiryAlertDays & cross-user updates MUST fail
+  await assertFails(
+    admin1Db.collection("companies").doc(COMPANY_ID).update({
+      baseCurrency: "EUR",
+      updatedAt: ts(-300),
+    })
+  );
+  await assertFails(
+    admin1Db.collection("companies").doc(COMPANY_ID).update({
+      egpExchangeRate: 0,
+      updatedAt: ts(-300),
+    })
+  );
+  await assertFails(
+    admin1Db.collection("companies").doc(COMPANY_ID).update({
+      expiryAlertDays: 0,
+      updatedAt: ts(-300),
+    })
+  );
+  await assertFails(
+    admin1Db.collection("companies").doc(COMPANY_ID).update({
+      expiryAlertDays: 400,
+      updatedAt: ts(-300),
+    })
+  );
+  await assertFails(
+    otherDb.collection("companies").doc(COMPANY_ID).update({
+      baseCurrency: "EGP",
+      updatedAt: ts(-300),
+    })
+  );
+
+  // Product with valid optional expiryDate (YYYY-MM-DD) & clearing it succeeds
+  await assertSucceeds(
+    admin2Db.collection("companies").doc(COMPANY_ID).collection("products").doc("EXP-01").set({
+      code: "EXP-01",
+      name: "Anesthetic Carpules",
+      category: "Anesthesia",
+      manualQty: 15,
+      soldQty: 0,
+      reorderLevel: 3,
+      sellSdg: 25000,
+      sellUsd: 10,
+      expiryDate: "2027-02-28",
+      ceoUid: ADMIN1_UID,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    admin2Db.collection("companies").doc(COMPANY_ID).collection("products").doc("EXP-01").update({
+      expiryDate: "",
+      updatedAt: ts(-300),
+    })
+  );
+  await assertFails(
+    admin2Db.collection("companies").doc(COMPANY_ID).collection("products").doc("EXP-01").update({
+      expiryDate: "28-02-2027",
+      updatedAt: ts(-200),
+    })
+  );
+
+  // Product cost with costCurrency & costAmount (USD/EGP) succeeds; invalid currency fails
+  await assertSucceeds(
+    admin2Db.collection("companies").doc(COMPANY_ID).collection("product_costs").doc("EXP-01").set({
+      code: "EXP-01",
+      costEgp: 350,
+      costUsd: 7.0,
+      costCurrency: "EGP",
+      costAmount: 350,
+      ceoUid: ADMIN1_UID,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    admin2Db.collection("companies").doc(COMPANY_ID).collection("product_costs").doc("EXP-01").update({
+      costCurrency: "GBP",
+      updatedAt: ts(-200),
+    })
+  );
+
+  // Invoice with multi-currency snapshot fields succeeds and allows currency/status updates
+  await assertSucceeds(
+    admin2Db.collection("companies").doc(COMPANY_ID).collection("invoices").doc("inv_egp_1").set({
+      invoiceNo: "PRO-0099",
+      date: "2026-12-30",
+      customerName: "د. سارة محمد",
+      paymentStatus: "عرض سعر",
+      discountSdg: 0,
+      exchangeRateSnapshot: 2600,
+      invoiceType: "PROFORMA",
+      lines: [{ code: "EXP-01", name: "Anesthetic Carpules", qty: 2, unitSellSdg: 25000 }],
+      subtotalSdg: 50000,
+      netTotalSdg: 50000,
+      subtotalUsd: 19.23,
+      netTotalUsd: 19.23,
+      invoiceCurrency: "EGP",
+      referenceCurrency: "EGP",
+      referenceRateSnapshot: 55.0,
+      subtotalRef: 909.09,
+      discountRef: 0,
+      netTotalRef: 909.09,
+      paidAmountRef: 0,
+      companyId: COMPANY_ID,
+      ceoUid: ADMIN1_UID,
+      createdByUid: ADMIN2_UID,
+      createdByName: "Admin 2",
+      isDeleted: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    admin2Db.collection("companies").doc(COMPANY_ID).collection("invoices").doc("inv_egp_1").update({
+      invoiceNo: "INV-0099",
+      invoiceType: "FINAL",
+      paymentStatus: "نقدي",
+      invoiceCurrency: "SDG",
+      referenceCurrency: "EGP",
+      paidAmountRef: 909.09,
+      updatedAt: ts(-100),
+    })
+  );
+  await assertFails(
+    admin2Db.collection("companies").doc(COMPANY_ID).collection("invoices").doc("inv_egp_1").update({
+      invoiceCurrency: "SAR",
+      updatedAt: ts(-50),
+    })
+  );
+});
+

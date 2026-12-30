@@ -1,16 +1,20 @@
 import { useMemo, useState } from "react";
-import { Package, Plus, Search, Trash2, X } from "lucide-react";
+import { CalendarClock, Package, Plus, Search, Trash2, X } from "lucide-react";
 import {
   CurrencyCodes,
   DEFAULT_EGP_RATE,
+  DEFAULT_EXPIRY_ALERT_DAYS,
   DEFAULT_USD_RATE,
   fmtCurrency,
   fmtNum,
   getCostSdg,
   getCurrentQty,
+  getDaysUntilExpiry,
   getEffectiveSellUsd,
+  getExpiryStatus,
   getStockStatus,
   getUnitProfitSdg,
+  normalizeExpiryDate,
   StockStatus,
   type ForeignCurrency,
   type Product,
@@ -22,6 +26,7 @@ export function InventoryView({
   exchangeRate,
   egpExchangeRate,
   baseCurrency,
+  expiryAlertDays = DEFAULT_EXPIRY_ALERT_DAYS,
   statusFilter,
   onStatusFilterChange,
   onSaveProduct,
@@ -32,6 +37,7 @@ export function InventoryView({
   exchangeRate: number;
   egpExchangeRate: number;
   baseCurrency: ForeignCurrency;
+  expiryAlertDays?: number;
   statusFilter: string;
   onStatusFilterChange: (s: string) => void;
   onSaveProduct: (params: {
@@ -46,6 +52,7 @@ export function InventoryView({
     costAmount: number;
     sellUsd: number;
     sellSdgOverride?: number;
+    expiryDate?: string;
   }) => void;
   onQuickRestock: (p: Product, delta: number) => void;
   onDeleteProduct: (p: Product) => void;
@@ -71,8 +78,14 @@ export function InventoryView({
       [StockStatus.OUT]: products.filter(
         (p) => getStockStatus(p) === StockStatus.OUT
       ).length,
+      [StockStatus.EXPIRING_SOON]: products.filter(
+        (p) => getExpiryStatus(p.expiryDate, expiryAlertDays) === "EXPIRING_SOON"
+      ).length,
+      [StockStatus.EXPIRED]: products.filter(
+        (p) => getExpiryStatus(p.expiryDate, expiryAlertDays) === "EXPIRED"
+      ).length,
     }),
-    [products]
+    [products, expiryAlertDays]
   );
 
   const filtered = useMemo(() => {
@@ -84,11 +97,17 @@ export function InventoryView({
         p.code.toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q);
       const mStatus =
-        statusFilter === StockStatus.ALL || getStockStatus(p) === statusFilter;
+        statusFilter === StockStatus.ALL
+          ? true
+          : statusFilter === StockStatus.EXPIRING_SOON
+            ? getExpiryStatus(p.expiryDate, expiryAlertDays) === "EXPIRING_SOON"
+            : statusFilter === StockStatus.EXPIRED
+              ? getExpiryStatus(p.expiryDate, expiryAlertDays) === "EXPIRED"
+              : getStockStatus(p) === statusFilter;
       const mCat = category === "الكل" || p.category === category;
       return mSearch && mStatus && mCat;
     });
-  }, [products, search, statusFilter, category]);
+  }, [products, search, statusFilter, category, expiryAlertDays]);
 
   const suggestedCode = useMemo(() => {
     let maxNum = products.length;
@@ -225,6 +244,8 @@ export function InventoryView({
             const costAmt = p.costAmount > 0 ? p.costAmount : p.costUsd;
             const costCurrRate = CurrencyCodes.rateFor(costCurr, exchangeRate, egpExchangeRate);
             const profitInCostCurr = costCurrRate > 0 ? profitSdg / costCurrRate : 0;
+            const expiryStatus = getExpiryStatus(p.expiryDate, expiryAlertDays);
+            const daysLeft = getDaysUntilExpiry(p.expiryDate);
             return (
               <button
                 key={p.code}
@@ -255,6 +276,30 @@ export function InventoryView({
                   </div>
                   <StockStatusPill status={getStockStatus(p)} />
                 </div>
+
+                {expiryStatus !== "NONE" && (
+                  <div
+                    className="flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-extrabold"
+                    style={
+                      expiryStatus === "EXPIRED"
+                        ? { background: "var(--out-bg)", color: "var(--out-fg)" }
+                        : expiryStatus === "EXPIRING_SOON"
+                          ? { background: "var(--low-bg)", color: "var(--low-fg)" }
+                          : { background: "var(--in-bg)", color: "var(--in-fg)" }
+                    }
+                  >
+                    <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {expiryStatus === "EXPIRED"
+                        ? `منتهي الصلاحية (${p.expiryDate})`
+                        : expiryStatus === "EXPIRING_SOON"
+                          ? daysLeft === 0
+                            ? `ينتهي اليوم (${p.expiryDate})`
+                            : `ينتهي خلال ${daysLeft} يوم (${p.expiryDate})`
+                          : `صالح حتى ${p.expiryDate}`}
+                    </span>
+                  </div>
+                )}
 
                 <div
                   className="grid w-full grid-cols-3 gap-1 rounded-2xl px-3 py-2 text-center text-[11px]"
@@ -377,6 +422,7 @@ function ProductEditorModal({
     costAmount: number;
     sellUsd: number;
     sellSdgOverride?: number;
+    expiryDate?: string;
   }) => void;
 }) {
   const DENTAL_CATEGORIES = [
@@ -433,6 +479,9 @@ function ProductEditorModal({
           return s > 0 ? String(Math.round(s * 100) / 100) : "";
         })()
       : ""
+  );
+  const [expiryDate, setExpiryDate] = useState(
+    normalizeExpiryDate(product?.expiryDate)
   );
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -580,6 +629,31 @@ function ProductEditorModal({
             style={fieldStyle}
           />
         </label>
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold">
+              تاريخ انتهاء الصلاحية (اختياري)
+            </span>
+            {expiryDate && (
+              <button
+                type="button"
+                onClick={() => setExpiryDate("")}
+                className="text-[11px] font-extrabold cursor-pointer"
+                style={{ color: "var(--out-fg)" }}
+              >
+                مسح التاريخ
+              </button>
+            )}
+          </div>
+          <input
+            type="date"
+            dir="ltr"
+            value={expiryDate}
+            onChange={(e) => setExpiryDate(e.target.value)}
+            className={`font-latin ${fieldCls}`}
+            style={fieldStyle}
+          />
+        </div>
         <div className="flex flex-col gap-1.5">
           <span className="text-xs font-bold">عملة التكلفة</span>
           <div className="grid grid-cols-2 gap-2">
@@ -683,6 +757,7 @@ function ProductEditorModal({
                 costAmount: costAmountNum,
                 sellUsd: sellUsdNum,
                 sellSdgOverride: sellSdgNum > 0 ? sellSdgNum : undefined,
+                expiryDate: normalizeExpiryDate(expiryDate),
               })
             }
             className="min-h-[48px] flex-1 rounded-full text-sm font-extrabold cursor-pointer disabled:opacity-50"

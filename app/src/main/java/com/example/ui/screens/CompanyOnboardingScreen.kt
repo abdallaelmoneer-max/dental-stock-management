@@ -370,11 +370,18 @@ fun CompanyOnboardingScreen(
                             leadingIcon = {
                                 Icon(
                                     imageVector = if (canCreateNewCompany) Icons.Default.AddBusiness else Icons.Default.Lock,
-                                    contentDescription = "إعداد شركتك",
+                                    contentDescription = "إنشاء شركة بالإيميل",
                                     modifier = Modifier.size(18.dp)
                                 )
                             },
-                            label = { Text("تخصيص شركة جديدة", fontWeight = FontWeight.Bold) },
+                            label = {
+                                Text(
+                                    text = if (canGoBack) "شركة / فرع جديد" else "إنشاء شركة (بالإيميل)",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("onboarding_mode_create")
@@ -385,11 +392,18 @@ fun CompanyOnboardingScreen(
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Default.GroupAdd,
-                                    contentDescription = "انضمام بكود",
+                                    contentDescription = "انضمام كفرد بكود",
                                     modifier = Modifier.size(18.dp)
                                 )
                             },
-                            label = { Text("انضمام بكود", fontWeight = FontWeight.Bold) },
+                            label = {
+                                Text(
+                                    text = "انضمام كفرد بكود",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("onboarding_mode_join")

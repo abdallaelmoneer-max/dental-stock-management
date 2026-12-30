@@ -164,18 +164,18 @@ fun AuthScreen(
                         )
                         AuthBenefitRow(
                             icon = Icons.Default.Palette,
-                            title = "التسعيرة والآجل بالدولار ($)",
-                            subtitle = "احمِ رأس مالك: عدّل سعر الصرف فيتحدث الجنيه وبنكك والديون فوراً."
+                            title = "التسعيرة بالدولار ($) أو الجنيه المصري (ج.م)",
+                            subtitle = "بدّل عملتك المرجعية بسهولة من الإعدادات مع تتبع صلاحية انتهاء الأصناف."
                         )
                         AuthBenefitRow(
                             icon = Icons.Default.ReceiptLong,
                             title = "فواتير واتساب و PDF بشعارك",
-                            subtitle = "أرسل الفواتير وتذكيرات السداد عبر واتساب واطبعها باسم شركتك وشعارها."
+                            subtitle = "أرسل الفواتير وتذكيرات الديون عبر واتساب واطبعها باسم شركتك وشعارها."
                         )
                         AuthBenefitRow(
                             icon = Icons.Default.CloudDone,
-                            title = "يعمل دون إنترنت ومزامنة فورية",
-                            subtitle = "سجّل مبيعاتك ودفعات بنكك حتى عند انقطاع الشبكة وتتم المزامنة تلقائياً."
+                            title = "دخول مباشر لحسابك ومزامنة فورية",
+                            subtitle = "إذا سبق لك تسجيل شركتك ستدخل إليها مباشرةً بعد تسجيل الدخول بـ Google."
                         )
                     }
                 }
@@ -239,7 +239,7 @@ fun AuthScreen(
                 }
 
                 Text(
-                    text = "تجربة مجانية 14 يوماً • ملكية دائمة لمرة واحدة بدون اشتراك شهري",
+                    text = "تسجيل شركة جديدة أو الانضمام كفرد بكود دعوة يتم بعد الدخول فقط • إضافة الفروع متاحة من الإعدادات",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center

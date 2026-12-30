@@ -1082,6 +1082,21 @@ class CloudA2Repository(private val context: Context) {
         handleFirestoreError(it, OperationType.UPDATE, "companies/$companyId")
     }
 
+    suspend fun updateExpiryAlertDays(companyId: String, days: Int): Result<Unit> = runCatching {
+        val safeDays = days.coerceIn(1, 365)
+        companyDoc(companyId)
+            .update(
+                mapOf(
+                    "expiryAlertDays" to safeDays,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        Unit
+    }.onFailure {
+        if (it is CancellationException) throw it
+        handleFirestoreError(it, OperationType.UPDATE, "companies/$companyId")
+    }
+
     suspend fun updateCompanyBranding(
         companyId: String,
         inviteCode: String,
@@ -1197,10 +1212,12 @@ class CloudA2Repository(private val context: Context) {
         liveRate: Double,
         costCurrency: String = CurrencyCodes.USD,
         costAmount: Double = costUsd,
-        sellSdgOverride: Double? = null
+        sellSdgOverride: Double? = null,
+        expiryDate: String = ""
     ): Result<Unit> = runCatching {
         val docId = safeId(code, "P")
         val normCostCurrency = CurrencyCodes.normalizeForeign(costCurrency)
+        val normExpiry = ExpiryDateUtils.normalize(expiryDate)
         val safeSellSdg = (sellSdgOverride ?: (sellUsd * liveRate.coerceAtLeast(0.01))).coerceAtLeast(0.0)
         val safeSellUsd = if (sellUsd > 0.0) sellUsd else if (liveRate > 0.0) safeSellSdg / liveRate else 0.0
         val safeCostUsd = costUsd.coerceAtLeast(0.0)
@@ -1218,6 +1235,7 @@ class CloudA2Repository(private val context: Context) {
                     "reorderLevel" to reorderLevel.coerceAtLeast(0),
                     "sellSdg" to safeSellSdg,
                     "sellUsd" to safeSellUsd,
+                    "expiryDate" to normExpiry,
                     "ceoUid" to ceoUid,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -1244,6 +1262,7 @@ class CloudA2Repository(private val context: Context) {
                     "reorderLevel" to reorderLevel.coerceAtLeast(0),
                     "sellSdg" to safeSellSdg,
                     "sellUsd" to safeSellUsd,
+                    "expiryDate" to normExpiry,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )

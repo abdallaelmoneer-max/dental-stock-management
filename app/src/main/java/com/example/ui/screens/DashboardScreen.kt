@@ -114,6 +114,7 @@ fun DashboardScreen(
     exchangeRate: Double,
     egpExchangeRate: Double = DEFAULT_EGP_RATE,
     baseCurrency: String = CurrencyCodes.USD,
+    expiryAlertDays: Int = com.example.data.DEFAULT_EXPIRY_ALERT_DAYS,
     products: List<Product>,
     invoices: List<Invoice>,
     customers: List<String>,
@@ -132,9 +133,8 @@ fun DashboardScreen(
     onOpenTeam: () -> Unit = {},
     onOpenBranding: () -> Unit = {},
     onViewArchivedInvoices: () -> Unit = {},
-    onUpdateRate: (Double) -> Unit,
-    onUpdateEgpRate: (Double) -> Unit = {},
-    onUpdateBaseCurrency: (String) -> Unit = {},
+    onViewExpiringProducts: () -> Unit = {},
+    onViewExpiredProducts: () -> Unit = {},
     onAddCustomer: (String, String) -> Unit,
     onUpdateCustomerPhone: (String, String) -> Unit = { _, _ -> },
     onStartNewSale: () -> Unit,
@@ -147,36 +147,21 @@ fun DashboardScreen(
 ) {
     val a2 = LocalA2Colors.current
     val context = LocalContext.current
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
     val normBase = CurrencyCodes.normalizeForeign(baseCurrency)
     val safeUsdRate = if (exchangeRate > 0.0) exchangeRate else 1.0
     val safeEgpRate = if (egpExchangeRate > 0.0) egpExchangeRate else DEFAULT_EGP_RATE
     val activeBaseRate = CurrencyCodes.rateFor(normBase, safeUsdRate, safeEgpRate).coerceAtLeast(1.0)
 
-    var usdRateText by remember(exchangeRate) { mutableStateOf(fmtNum(exchangeRate).replace(",", "")) }
-    var egpRateText by remember(egpExchangeRate) { mutableStateOf(fmtNum(egpExchangeRate).replace(",", "")) }
-    var pendingRateConfirm by remember { mutableStateOf<Pair<String, Double>?>(null) }
-
     var showAddCustomerDialog by remember { mutableStateOf(false) }
     var editingCustomer by remember { mutableStateOf<Pair<String, String>?>(null) }
     var customerSearch by remember { mutableStateOf("") }
 
-    fun submitRate(curr: String, rawText: String, currentVal: Double) {
-        val parsed = rawText.replace(",", "").trim().toDoubleOrNull()
-        if (parsed == null || parsed <= 0.0) {
-            if (curr == CurrencyCodes.EGP) onUpdateEgpRate(-1.0) else onUpdateRate(-1.0)
-            return
-        }
-        val jumpRatio = if (currentVal > 0.0) kotlin.math.abs(parsed - currentVal) / currentVal else 0.0
-        if (jumpRatio > 0.30) {
-            pendingRateConfirm = curr to parsed
-            return
-        }
-        if (curr == CurrencyCodes.EGP) onUpdateEgpRate(parsed) else onUpdateRate(parsed)
-        focusManager.clearFocus()
-        keyboardController?.hide()
+    val expiredCount = remember(products, expiryAlertDays) {
+        products.count { it.expiryStatus(expiryAlertDays) == com.example.data.ExpiryStatus.EXPIRED }
+    }
+    val expiringSoonCount = remember(products, expiryAlertDays) {
+        products.count { it.expiryStatus(expiryAlertDays) == com.example.data.ExpiryStatus.EXPIRING_SOON }
     }
 
     val finalInvoices = remember(invoices) { invoices.filter { it.isFinal } }
@@ -941,245 +926,102 @@ fun DashboardScreen(
                 }
             }
 
-            // 3. Refined Dual Reference Currency & Exchange Rate Card (CEO only)
-            if (isCeo) {
-                item(key = "exchange_rate") {
-                    val isUsdActive = normBase == CurrencyCodes.USD
-                    val usdDirty = (usdRateText.replace(",", "").trim().toDoubleOrNull()?.let { kotlin.math.abs(it - exchangeRate) > 0.001 } ?: true)
-                    val egpDirty = (egpRateText.replace(",", "").trim().toDoubleOrNull()?.let { kotlin.math.abs(it - egpExchangeRate) > 0.001 } ?: true)
-                    val previewUsd = usdRateText.replace(",", "").trim().toDoubleOrNull()?.takeIf { it > 0.0 } ?: safeUsdRate
-                    val previewEgp = egpRateText.replace(",", "").trim().toDoubleOrNull()?.takeIf { it > 0.0 } ?: safeEgpRate
-
+            // 3. Product Expiry Alert Card (shown only when expired or expiring soon)
+            if (expiredCount > 0 || expiringSoonCount > 0) {
+                item(key = "expiry_alert_card") {
+                    val hasExpired = expiredCount > 0
+                    val bg = if (hasExpired) a2.outOfStockBg else a2.lowStockBg
+                    val fg = if (hasExpired) a2.outOfStockFg else a2.lowStockFg
                     Surface(
-                        shape = RoundedCornerShape(28.dp),
-                        color = expressiveCardColor(),
-                        tonalElevation = if (a2.isDark) 2.dp else 1.dp,
-                        border = expressiveCardBorder()
+                        shape = RoundedCornerShape(26.dp),
+                        color = bg,
+                        border = BorderStroke(1.dp, fg.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(26.dp))
+                            .clickable {
+                                if (hasExpired) onViewExpiredProducts() else onViewExpiringProducts()
+                            }
+                            .testTag("dashboard_expiry_alert_card")
                     ) {
                         Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
-                                    contentAlignment = Alignment.Center
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.CurrencyExchange,
-                                        contentDescription = "سعر الصرف",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.graphicsLayer { rotationZ = rateSpin.value }
-                                    )
-                                }
-                                Column {
-                                    Text(
-                                        text = "العملة المرجعية وأسعار الصرف",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "حقل مستقل لكل عملة — يتحدث الجنيه وبنكك والديون فوراً.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = fg.copy(alpha = 0.14f),
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.WarningAmber,
+                                                contentDescription = "تنبيه صلاحية الانتهاء",
+                                                tint = fg
+                                            )
+                                        }
+                                    }
+                                    Column {
+                                        Text(
+                                            text = "تنبيهات صلاحية الانتهاء",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = fg
+                                        )
+                                        Text(
+                                            text = buildString {
+                                                if (expiredCount > 0) append("$expiredCount منتهي الصلاحية")
+                                                if (expiredCount > 0 && expiringSoonCount > 0) append(" • ")
+                                                if (expiringSoonCount > 0) append("$expiringSoonCount ينتهي خلال $expiryAlertDays يوماً")
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = fg.copy(alpha = 0.9f)
+                                        )
+                                    }
                                 }
                             }
-
-                            // Active Reference Currency Toggle
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                LiveFilterChip(
-                                    selected = isUsdActive,
-                                    onClick = { if (!isUsdActive) onUpdateBaseCurrency(CurrencyCodes.USD) },
-                                    label = {
-                                        Text(
-                                            text = if (isUsdActive) "دولار (USD $) • النشط" else "دولار (USD $)",
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("base_currency_USD")
-                                )
-                                LiveFilterChip(
-                                    selected = !isUsdActive,
-                                    onClick = { if (isUsdActive) onUpdateBaseCurrency(CurrencyCodes.EGP) },
-                                    label = {
-                                        Text(
-                                            text = if (!isUsdActive) "جنيه مصري (ج.م) • النشط" else "جنيه مصري (EGP ج.م)",
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("base_currency_EGP")
-                                )
-                            }
-
-                            // Separate USD -> SDG Equation Input
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = if (isUsdActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(
-                                    width = if (isUsdActive) 1.5.dp else 1.dp,
-                                    color = if (isUsdActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
-                                )
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                if (expiredCount > 0) {
+                                    Button(
+                                        onClick = onViewExpiredProducts,
+                                        shape = CircleShape,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = a2.outOfStockFg,
+                                            contentColor = Color.White
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("dashboard_view_expired_btn")
                                     ) {
-                                        Text(
-                                            text = "1 $ (دولار) = ج.س",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = if (isUsdActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                        )
-                                        if (isUsdActive) {
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = MaterialTheme.colorScheme.primary
-                                            ) {
-                                                Text(
-                                                    text = "النشط حالياً",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onPrimary,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                        }
+                                        Text("عرض المنتهي ($expiredCount)", fontWeight = FontWeight.Bold)
                                     }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        OutlinedTextField(
-                                            value = usdRateText,
-                                            onValueChange = { usdRateText = it },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("exchange_rate_input"),
-                                            singleLine = true,
-                                            shape = RoundedCornerShape(14.dp),
-                                            keyboardOptions = KeyboardOptions(
-                                                keyboardType = KeyboardType.Decimal,
-                                                imeAction = ImeAction.Done
-                                            ),
-                                            keyboardActions = KeyboardActions(
-                                                onDone = { submitRate(CurrencyCodes.USD, usdRateText, exchangeRate) }
-                                            ),
-                                            suffix = { Text("ج.س") }
-                                        )
-                                        Button(
-                                            onClick = { submitRate(CurrencyCodes.USD, usdRateText, exchangeRate) },
-                                            enabled = usdDirty,
-                                            shape = CircleShape,
-                                            modifier = Modifier
-                                                .height(50.dp)
-                                                .testTag("update_rate_button")
-                                        ) {
-                                            Text("حفظ", fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                    Text(
-                                        text = "معاينة: 100 $ = ${fmtNum(previewUsd * 100)} ج.س",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                 }
-                            }
-
-                            // Separate EGP -> SDG Equation Input
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = if (!isUsdActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(
-                                    width = if (!isUsdActive) 1.5.dp else 1.dp,
-                                    color = if (!isUsdActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
-                                )
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                if (expiringSoonCount > 0) {
+                                    FilledTonalButton(
+                                        onClick = onViewExpiringProducts,
+                                        shape = CircleShape,
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("dashboard_view_expiring_btn")
                                     ) {
-                                        Text(
-                                            text = "1 ج.م (جنيه مصري) = ج.س",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = if (!isUsdActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                        )
-                                        if (!isUsdActive) {
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = MaterialTheme.colorScheme.primary
-                                            ) {
-                                                Text(
-                                                    text = "النشط حالياً",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onPrimary,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                        }
+                                        Text("قريب الانتهاء ($expiringSoonCount)", fontWeight = FontWeight.Bold)
                                     }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        OutlinedTextField(
-                                            value = egpRateText,
-                                            onValueChange = { egpRateText = it },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("egp_exchange_rate_input"),
-                                            singleLine = true,
-                                            shape = RoundedCornerShape(14.dp),
-                                            keyboardOptions = KeyboardOptions(
-                                                keyboardType = KeyboardType.Decimal,
-                                                imeAction = ImeAction.Done
-                                            ),
-                                            keyboardActions = KeyboardActions(
-                                                onDone = { submitRate(CurrencyCodes.EGP, egpRateText, egpExchangeRate) }
-                                            ),
-                                            suffix = { Text("ج.س") }
-                                        )
-                                        Button(
-                                            onClick = { submitRate(CurrencyCodes.EGP, egpRateText, egpExchangeRate) },
-                                            enabled = egpDirty,
-                                            shape = CircleShape,
-                                            modifier = Modifier
-                                                .height(50.dp)
-                                                .testTag("update_egp_rate_button")
-                                        ) {
-                                            Text("حفظ", fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                    Text(
-                                        text = "معاينة: 100 ج.م = ${fmtNum(previewEgp * 100)} ج.س",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                 }
                             }
                         }
@@ -1434,33 +1276,6 @@ fun DashboardScreen(
             onSave = { _, newPhone ->
                 onUpdateCustomerPhone(name, newPhone)
                 editingCustomer = null
-            }
-        )
-    }
-
-    pendingRateConfirm?.let { (curr, newVal) ->
-        AlertDialog(
-            onDismissRequest = { pendingRateConfirm = null },
-            shape = RoundedCornerShape(24.dp),
-            title = { Text("تأكيد تغيير سعر الصرف", fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    "السعر الجديد (${fmtNum(newVal)} ج.س لـ 1 ${CurrencyCodes.symbol(curr)}) يختلف بأكثر من 30% عن السعر الحالي. هل تريد اعتماده؟"
-                )
-            },
-            confirmButton = {
-                Button(
-                    shape = CircleShape,
-                    onClick = {
-                        if (curr == CurrencyCodes.EGP) onUpdateEgpRate(newVal) else onUpdateRate(newVal)
-                        pendingRateConfirm = null
-                        focusManager.clearFocus()
-                        keyboardController?.hide()
-                    }
-                ) { Text("تأكيد الحفظ", fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingRateConfirm = null }) { Text("إلغاء") }
             }
         )
     }

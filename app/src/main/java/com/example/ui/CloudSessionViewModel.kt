@@ -30,6 +30,7 @@ data class CloudSessionState(
     val isSigningIn: Boolean = false,
     val currentUser: FirebaseUser? = null,
     val isLoadingCompanies: Boolean = false,
+    val hasLoadedCompaniesOnce: Boolean = false,
     val companies: List<UserCompanyMembership> = emptyList(),
     val activeCompanyId: String? = null,
     val showOnboarding: Boolean = false,
@@ -57,22 +58,30 @@ class CloudSessionViewModel(
     private val _state = MutableStateFlow(CloudSessionState())
     val state: StateFlow<CloudSessionState> = _state.asStateFlow()
 
+    private val sessionPrefs = appContext.getSharedPreferences("dentstock_session_prefs", Context.MODE_PRIVATE)
     private var membershipsJob: Job? = null
     private var salesConfigJob: Job? = null
-    private var pendingShowBrandWizardAfterSignIn: Boolean = false
+
+    private fun readSavedCompanyId(uid: String): String? =
+        sessionPrefs.getString("last_active_company_$uid", null)?.takeIf { it.isNotBlank() }
+
+    private fun saveActiveCompanyId(uid: String, companyId: String) {
+        sessionPrefs.edit().putString("last_active_company_$uid", companyId).apply()
+    }
+
     private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         val user = firebaseAuth.currentUser
         val prevUid = _state.value.currentUser?.uid
         if (user?.uid != prevUid) {
-            val openWizard = user != null && pendingShowBrandWizardAfterSignIn
-            if (openWizard) pendingShowBrandWizardAfterSignIn = false
             _state.update {
                 it.copy(
                     currentUser = user,
                     isCheckingAuth = false,
-                    companies = if (user == null) emptyList() else it.companies,
-                    activeCompanyId = if (user == null) null else it.activeCompanyId,
-                    showOnboarding = if (user == null) false else (openWizard || it.showOnboarding),
+                    isLoadingCompanies = user != null,
+                    hasLoadedCompaniesOnce = false,
+                    companies = if (user == null) emptyList() else emptyList(),
+                    activeCompanyId = if (user == null) null else readSavedCompanyId(user.uid),
+                    showOnboarding = false,
                     errorMessage = null
                 )
             }
@@ -93,7 +102,16 @@ class CloudSessionViewModel(
         loadLocalSnapshotForMigration()
         val existing = auth.currentUser
         if (existing != null) {
-            _state.update { it.copy(currentUser = existing, isCheckingAuth = false) }
+            _state.update {
+                it.copy(
+                    currentUser = existing,
+                    isCheckingAuth = false,
+                    isLoadingCompanies = true,
+                    hasLoadedCompaniesOnce = false,
+                    activeCompanyId = readSavedCompanyId(existing.uid),
+                    showOnboarding = false
+                )
+            }
             observeMemberships(existing.uid)
             observeSalesConfig()
         } else {
@@ -127,21 +145,21 @@ class CloudSessionViewModel(
     fun signInWithGoogle(activityContext: Context) {
         if (_state.value.isSigningIn) return
         viewModelScope.launch {
-            pendingShowBrandWizardAfterSignIn = true
             _state.update { it.copy(isSigningIn = true, errorMessage = null) }
             val result = AuthHelper.signInWithGoogle(activityContext)
             result.onSuccess { user ->
-                pendingShowBrandWizardAfterSignIn = false
                 _state.update {
                     it.copy(
                         isSigningIn = false,
                         currentUser = user,
-                        showOnboarding = true,
+                        isLoadingCompanies = true,
+                        hasLoadedCompaniesOnce = false,
+                        activeCompanyId = readSavedCompanyId(user.uid),
+                        showOnboarding = false,
                         errorMessage = null
                     )
                 }
             }.onFailure { err ->
-                pendingShowBrandWizardAfterSignIn = false
                 val isCancel = err is androidx.credentials.exceptions.GetCredentialCancellationException
                 _state.update {
                     it.copy(
@@ -206,6 +224,7 @@ class CloudSessionViewModel(
                     _state.update {
                         it.copy(
                             isLoadingCompanies = false,
+                            hasLoadedCompaniesOnce = true,
                             errorMessage = friendlyCloudErrorAr(err)
                         )
                     }
@@ -213,15 +232,25 @@ class CloudSessionViewModel(
                 .collect { list ->
                     _state.update { current ->
                         val activeList = list.filter { it.isActive }
-                        val keptId = current.activeCompanyId?.takeIf { id ->
+                        val savedId = readSavedCompanyId(uid)
+                        val keptId = (current.activeCompanyId ?: savedId)?.takeIf { id ->
                             activeList.any { it.companyId == id }
                         }
                         val nextActive = keptId ?: activeList.firstOrNull()?.companyId
+                        if (nextActive != null) {
+                            saveActiveCompanyId(uid, nextActive)
+                        }
+                        val nextShowOnboarding = when {
+                            activeList.isEmpty() -> true
+                            !current.hasLoadedCompaniesOnce -> false
+                            else -> current.showOnboarding
+                        }
                         current.copy(
                             isLoadingCompanies = false,
+                            hasLoadedCompaniesOnce = true,
                             companies = list,
                             activeCompanyId = nextActive,
-                            showOnboarding = if (activeList.isEmpty()) true else current.showOnboarding
+                            showOnboarding = nextShowOnboarding
                         )
                     }
                     refreshCreateCompanyQuota()
@@ -230,6 +259,7 @@ class CloudSessionViewModel(
     }
 
     fun selectCompany(companyId: String) {
+        _state.value.currentUser?.uid?.let { saveActiveCompanyId(it, companyId) }
         _state.update { it.copy(activeCompanyId = companyId, showOnboarding = false, errorMessage = null) }
     }
 

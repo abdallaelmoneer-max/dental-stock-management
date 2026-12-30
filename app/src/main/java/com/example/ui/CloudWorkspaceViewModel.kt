@@ -18,7 +18,9 @@ import com.example.data.CustomerDebtSummary
 import com.example.data.CustomerPayment
 import com.example.data.CustomerRecord
 import com.example.data.DEFAULT_EGP_RATE
+import com.example.data.DEFAULT_EXPIRY_ALERT_DAYS
 import com.example.data.DEFAULT_USD_RATE
+import com.example.data.ExpiryStatus
 import com.example.data.FOUNDER_EMAIL
 import com.example.data.Invoice
 import com.example.data.InvoiceFilters
@@ -63,6 +65,7 @@ data class CloudWorkspaceState(
     val exchangeRate: Double = DEFAULT_USD_RATE,
     val egpExchangeRate: Double = DEFAULT_EGP_RATE,
     val baseCurrency: String = CurrencyCodes.USD,
+    val expiryAlertDays: Int = DEFAULT_EXPIRY_ALERT_DAYS,
     val proformaCurrency: String = CurrencyCodes.SDG,
     val products: List<Product> = emptyList(),
     val customers: List<String> = emptyList(),
@@ -102,6 +105,12 @@ data class CloudWorkspaceState(
         get() = customerDebts.sumOf { it.remainingUsd }
     val debtorsCount: Int
         get() = customerDebts.count { it.hasDebt }
+    val expiredProductsCount: Int
+        get() = products.count { it.expiryStatus(expiryAlertDays) == ExpiryStatus.EXPIRED }
+    val expiringSoonProductsCount: Int
+        get() = products.count { it.expiryStatus(expiryAlertDays) == ExpiryStatus.EXPIRING_SOON }
+    val isCurrentUserOwner: Boolean
+        get() = founderUid.isNotBlank() && currentUserUid == founderUid
 
     val cartItemCount: Int get() = cart.sumOf { it.qty }
     val activeBaseRate: Double get() = CurrencyCodes.rateFor(baseCurrency, exchangeRate, egpExchangeRate)
@@ -211,6 +220,7 @@ class CloudWorkspaceViewModel(
                             exchangeRate = safeRate,
                             egpExchangeRate = safeEgpRate,
                             baseCurrency = safeBase,
+                            expiryAlertDays = company.expiryAlertDays.coerceIn(1, 365),
                             proformaCurrency = syncedProforma,
                             logoDataUrl = company.logoDataUrl,
                             primaryColorHex = company.primaryColorHex,
@@ -710,6 +720,21 @@ class CloudWorkspaceViewModel(
         }
     }
 
+    fun updateExpiryAlertDays(days: Int) {
+        if (days !in 1..365) {
+            _messages.tryEmit("أدخل مدة تنبيه صحيحة بين 1 و 365 يوماً")
+            return
+        }
+        viewModelScope.launch {
+            cloudRepo.updateExpiryAlertDays(companyId, days)
+                .onSuccess {
+                    _uiState.update { it.copy(expiryAlertDays = days) }
+                    _messages.tryEmit("تم ضبط تنبيه الصلاحية على $days يوماً قبل الانتهاء")
+                }
+                .onFailure { _messages.tryEmit(friendlyCloudErrorAr(it)) }
+        }
+    }
+
     fun updateCompanyBranding(
         newCompanyName: String,
         logoDataUrl: String,
@@ -842,7 +867,8 @@ class CloudWorkspaceViewModel(
         sellUsd: Double,
         costCurrency: String = _uiState.value.baseCurrency,
         costAmount: Double = costUsd,
-        sellSdgOverride: Double? = null
+        sellSdgOverride: Double? = null,
+        expiryDate: String = ""
     ) {
         val existingSold = _uiState.value.products.firstOrNull { it.code == code }?.soldQty
         val state = _uiState.value
@@ -869,7 +895,8 @@ class CloudWorkspaceViewModel(
                 liveRate = safeUsdRate,
                 costCurrency = normCurrency,
                 costAmount = costAmount,
-                sellSdgOverride = sellSdgOverride
+                sellSdgOverride = sellSdgOverride,
+                expiryDate = expiryDate
             ).onSuccess {
                 _messages.tryEmit("تم حفظ الصنف: $name")
             }.onFailure {
@@ -890,7 +917,8 @@ class CloudWorkspaceViewModel(
             sellUsd = product.effectiveSellUsd(_uiState.value.exchangeRate),
             costCurrency = product.effectiveCostCurrency,
             costAmount = product.effectiveCostAmount,
-            sellSdgOverride = product.sellSdg
+            sellSdgOverride = product.sellSdg,
+            expiryDate = product.expiryDate
         )
     }
 

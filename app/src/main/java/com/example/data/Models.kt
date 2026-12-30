@@ -6,7 +6,80 @@ import java.util.Locale
 const val FOUNDER_EMAIL = "abdallamoneer31@gmail.com"
 const val DEFAULT_USD_RATE = 2600.0
 const val DEFAULT_EGP_RATE = 52.0
+const val DEFAULT_EXPIRY_ALERT_DAYS = 60
 const val TRIAL_DURATION_DAYS = 14L
+
+enum class ExpiryStatus {
+    NONE,
+    VALID,
+    EXPIRING_SOON,
+    EXPIRED
+}
+
+object ExpiryDateUtils {
+    private val isoRegex = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+
+    fun normalize(raw: String?): String {
+        val trimmed = raw?.trim().orEmpty()
+        return if (isoRegex.matches(trimmed)) trimmed else ""
+    }
+
+    fun formatMillis(millis: Long): String {
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = millis
+        }
+        val y = cal.get(java.util.Calendar.YEAR)
+        val m = cal.get(java.util.Calendar.MONTH) + 1
+        val d = cal.get(java.util.Calendar.DAY_OF_MONTH)
+        return String.format(Locale.US, "%04d-%02d-%02d", y, m, d)
+    }
+
+    fun parseToUtcMillis(raw: String?): Long? {
+        val norm = normalize(raw)
+        if (norm.isEmpty()) return null
+        val parts = norm.split("-")
+        if (parts.size != 3) return null
+        val y = parts[0].toIntOrNull() ?: return null
+        val m = parts[1].toIntOrNull() ?: return null
+        val d = parts[2].toIntOrNull() ?: return null
+        return try {
+            java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+                isLenient = false
+                set(y, m - 1, d, 0, 0, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun daysUntil(raw: String?): Int? {
+        val targetMillis = parseToUtcMillis(raw) ?: return null
+        val todayCal = java.util.Calendar.getInstance()
+        val todayUtc = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            set(
+                todayCal.get(java.util.Calendar.YEAR),
+                todayCal.get(java.util.Calendar.MONTH),
+                todayCal.get(java.util.Calendar.DAY_OF_MONTH),
+                0,
+                0,
+                0
+            )
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        return ((targetMillis - todayUtc) / 86_400_000L).toInt()
+    }
+
+    fun statusOf(raw: String?, alertDays: Int = DEFAULT_EXPIRY_ALERT_DAYS): ExpiryStatus {
+        val days = daysUntil(raw) ?: return ExpiryStatus.NONE
+        val safeWindow = alertDays.coerceIn(1, 365)
+        return when {
+            days < 0 -> ExpiryStatus.EXPIRED
+            days <= safeWindow -> ExpiryStatus.EXPIRING_SOON
+            else -> ExpiryStatus.VALID
+        }
+    }
+}
 
 object CurrencyCodes {
     const val SDG = "SDG"
@@ -61,9 +134,14 @@ data class Product(
     val costUsd: Double = costEgp,
     val sellUsd: Double = 0.0,
     val costCurrency: String = CurrencyCodes.USD,
-    val costAmount: Double = 0.0
+    val costAmount: Double = 0.0,
+    val expiryDate: String = ""
 ) {
     val currentQty: Int get() = (manualQty - soldQty).coerceAtLeast(0)
+    val normalizedExpiryDate: String get() = ExpiryDateUtils.normalize(expiryDate)
+    fun daysUntilExpiry(): Int? = ExpiryDateUtils.daysUntil(expiryDate)
+    fun expiryStatus(alertDays: Int = DEFAULT_EXPIRY_ALERT_DAYS): ExpiryStatus =
+        ExpiryDateUtils.statusOf(expiryDate, alertDays)
     val effectiveCostCurrency: String get() = CurrencyCodes.normalizeForeign(costCurrency)
     val effectiveCostUsd: Double get() = if (costUsd > 0.0) costUsd else costEgp
     val effectiveCostAmount: Double
@@ -126,6 +204,8 @@ data class Product(
         const val STATUS_IN = "متوفر"
         const val STATUS_LOW = "منخفض"
         const val STATUS_OUT = "منتهي"
+        const val STATUS_EXPIRING_SOON = "قريب الانتهاء"
+        const val STATUS_EXPIRED = "منتهي الصلاحية"
     }
 }
 

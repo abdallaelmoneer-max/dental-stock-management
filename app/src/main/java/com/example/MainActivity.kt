@@ -130,7 +130,11 @@ import com.example.ui.theme.findHostActivity
 import com.example.ui.util.ConnectivityObserver
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
+import com.example.ui.screens.SettingsSheet
+import androidx.compose.foundation.isSystemInDarkTheme
+import android.content.Context
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -143,9 +147,26 @@ class MainActivity : ComponentActivity() {
         val cloudRepository = CloudA2Repository(applicationContext)
         val connectivityObserver = ConnectivityObserver(applicationContext)
 
+        val themePrefs = applicationContext.getSharedPreferences("dentstock_ui_prefs", Context.MODE_PRIVATE)
+
         setContent {
+            val systemDark = isSystemInDarkTheme()
+            var isDarkTheme by remember {
+                mutableStateOf(
+                    if (themePrefs.contains("is_dark_theme")) {
+                        themePrefs.getBoolean("is_dark_theme", systemDark)
+                    } else {
+                        systemDark
+                    }
+                )
+            }
+            val onToggleDarkTheme: (Boolean) -> Unit = { enabled ->
+                isDarkTheme = enabled
+                themePrefs.edit().putBoolean("is_dark_theme", enabled).apply()
+            }
+
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                A2DentalTheme {
+                A2DentalTheme(darkTheme = isDarkTheme) {
                     val activityContext = LocalContext.current
                     val sessionVm: CloudSessionViewModel = viewModel(
                         factory = CloudSessionViewModel.provideFactory(
@@ -177,7 +198,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        session.isLoadingCompanies && session.companies.isEmpty() -> {
+                        !session.hasLoadedCompaniesOnce || (session.isLoadingCompanies && session.companies.isEmpty()) -> {
                             ExpressiveAuroraBackground {
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Column(
@@ -186,7 +207,7 @@ class MainActivity : ComponentActivity() {
                                     ) {
                                         CircularProgressIndicator()
                                         Text(
-                                            text = "جاري تحميل الشركات...",
+                                            text = "جاري التحقق من شركتك...",
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.SemiBold
                                         )
@@ -248,6 +269,7 @@ class MainActivity : ComponentActivity() {
                                 )
                                 val wsState by workspaceVm.uiState.collectAsStateWithLifecycle()
                                 A2DentalTheme(
+                                    darkTheme = isDarkTheme,
                                     primaryColorHex = wsState.primaryColorHex,
                                     accentColorHex = wsState.accentColorHex
                                 ) {
@@ -257,6 +279,8 @@ class MainActivity : ComponentActivity() {
                                         activeCompany = activeCompany,
                                         userEmail = user.email.orEmpty(),
                                         canCreateNewCompany = session.canCreateNewCompany,
+                                        isDarkTheme = isDarkTheme,
+                                        onToggleDarkTheme = onToggleDarkTheme,
                                         onSelectCompany = sessionVm::selectCompany,
                                         onAddOrJoinCompany = sessionVm::openAddCompanyOnboarding,
                                         onSignOut = { sessionVm.signOut(activityContext) }
@@ -293,6 +317,8 @@ fun A2DentalCloudRootApp(
     activeCompany: UserCompanyMembership,
     userEmail: String,
     canCreateNewCompany: Boolean = true,
+    isDarkTheme: Boolean = false,
+    onToggleDarkTheme: (Boolean) -> Unit = {},
     onSelectCompany: (String) -> Unit,
     onAddOrJoinCompany: () -> Unit,
     onSignOut: () -> Unit
@@ -304,6 +330,7 @@ fun A2DentalCloudRootApp(
     var showCompanySwitcher by remember { mutableStateOf(false) }
     var showTeamSheet by remember { mutableStateOf(false) }
     var showBrandingSheet by remember { mutableStateOf(false) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
     var showDebtsSheet by remember { mutableStateOf(false) }
     var showFounderConsole by remember { mutableStateOf(false) }
     val a2 = LocalA2Colors.current
@@ -514,6 +541,16 @@ fun A2DentalCloudRootApp(
                                                 tint = a2.brandAccentBright
                                             )
                                         }
+                                        LiveIconButton(
+                                            onClick = { showSettingsSheet = true },
+                                            modifier = Modifier.testTag("top_bar_settings_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Settings,
+                                                contentDescription = "الإعدادات",
+                                                tint = Color.White
+                                            )
+                                        }
                                     }
                                 },
                                 colors = TopAppBarDefaults.topAppBarColors(
@@ -661,6 +698,7 @@ fun A2DentalCloudRootApp(
                                         exchangeRate = state.exchangeRate,
                                         egpExchangeRate = state.egpExchangeRate,
                                         baseCurrency = state.baseCurrency,
+                                        expiryAlertDays = state.expiryAlertDays,
                                         products = state.products,
                                         invoices = state.invoices,
                                         customers = state.customers,
@@ -679,9 +717,8 @@ fun A2DentalCloudRootApp(
                                         onOpenTeam = { showTeamSheet = true },
                                         onOpenBranding = { showBrandingSheet = true },
                                         onViewArchivedInvoices = { viewModel.openInvoicesWithFilter(InvoiceFilters.ARCHIVE) },
-                                        onUpdateRate = viewModel::updateExchangeRate,
-                                        onUpdateEgpRate = viewModel::updateEgpExchangeRate,
-                                        onUpdateBaseCurrency = viewModel::updateBaseCurrency,
+                                        onViewExpiringProducts = { viewModel.openInventoryWithFilter(Product.STATUS_EXPIRING_SOON) },
+                                        onViewExpiredProducts = { viewModel.openInventoryWithFilter(Product.STATUS_EXPIRED) },
                                         onAddCustomer = { name, phone -> viewModel.addCustomer(name, phone, selectAfterAdd = false) },
                                         onUpdateCustomerPhone = { name, phone -> viewModel.updateCustomerPhone(name, phone) },
                                         onStartNewSale = { viewModel.openNewSale(InvoiceTypes.FINAL) },
@@ -728,11 +765,12 @@ fun A2DentalCloudRootApp(
                                         exchangeRate = state.exchangeRate,
                                         egpExchangeRate = state.egpExchangeRate,
                                         baseCurrency = state.baseCurrency,
+                                        expiryAlertDays = state.expiryAlertDays,
                                         statusFilter = state.inventoryStatusFilter,
                                         isCeo = state.isCeo,
                                         onStatusFilterChange = viewModel::setInventoryStatusFilter,
-                                        onSaveProduct = { code, name, cat, qty, reorder, costUsd, sellUsd, costCurr, costAmt, sellSdgOvr ->
-                                            viewModel.saveProduct(code, name, cat, qty, reorder, costUsd, sellUsd, costCurr, costAmt, sellSdgOvr)
+                                        onSaveProduct = { code, name, cat, qty, reorder, costUsd, sellUsd, costCurr, costAmt, sellSdgOvr, expiry ->
+                                            viewModel.saveProduct(code, name, cat, qty, reorder, costUsd, sellUsd, costCurr, costAmt, sellSdgOvr, expiry)
                                         },
                                         onQuickRestock = viewModel::quickRestock,
                                         onDeleteProduct = viewModel::deleteProduct
@@ -804,6 +842,34 @@ fun A2DentalCloudRootApp(
                     currentBankakAccountName = state.bankakAccountName,
                     onSave = viewModel::updateCompanyBranding,
                     onDismiss = { showBrandingSheet = false }
+                )
+            }
+
+            if (showSettingsSheet) {
+                SettingsSheet(
+                    companyName = state.companyName,
+                    userEmail = userEmail,
+                    userDisplayName = state.currentUserName,
+                    isOwner = state.isCurrentUserOwner,
+                    companies = companies,
+                    activeCompanyId = activeCompany.companyId,
+                    canCreateNewCompany = canCreateNewCompany,
+                    exchangeRate = state.exchangeRate,
+                    egpExchangeRate = state.egpExchangeRate,
+                    baseCurrency = state.baseCurrency,
+                    expiryAlertDays = state.expiryAlertDays,
+                    isDarkTheme = isDarkTheme,
+                    onToggleDarkTheme = onToggleDarkTheme,
+                    onUpdateBaseCurrency = viewModel::updateBaseCurrency,
+                    onUpdateUsdRate = viewModel::updateExchangeRate,
+                    onUpdateEgpRate = viewModel::updateEgpExchangeRate,
+                    onUpdateExpiryAlertDays = viewModel::updateExpiryAlertDays,
+                    onOpenBranding = { showBrandingSheet = true },
+                    onOpenTeam = { showTeamSheet = true },
+                    onSelectCompany = onSelectCompany,
+                    onAddOrJoinCompany = onAddOrJoinCompany,
+                    onSignOut = onSignOut,
+                    onDismiss = { showSettingsSheet = false }
                 )
             }
 

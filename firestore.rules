@@ -108,6 +108,9 @@ service cloud.firestore {
       return data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
         isValidInviteCode(data.inviteCode) &&
         data.exchangeRate is number && data.exchangeRate > 0 && data.exchangeRate <= 1000000 &&
+        (!('egpExchangeRate' in data) || data.egpExchangeRate == null || (data.egpExchangeRate is number && data.egpExchangeRate > 0 && data.egpExchangeRate <= 1000000)) &&
+        (!('baseCurrency' in data) || data.baseCurrency == null || data.baseCurrency in ['USD', 'EGP']) &&
+        (!('expiryAlertDays' in data) || data.expiryAlertDays == null || (data.expiryAlertDays is int && data.expiryAlertDays >= 1 && data.expiryAlertDays <= 365)) &&
         data.currency == 'SDG' &&
         data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
         (!('logoDataUrl' in data) || data.logoDataUrl == null || isValidLogoDataUrl(data.logoDataUrl)) &&
@@ -139,6 +142,7 @@ service cloud.firestore {
         data.reorderLevel is int && data.reorderLevel >= 0 && data.reorderLevel <= 1000000 &&
         data.sellSdg is number && data.sellSdg >= 0 && data.sellSdg <= 1000000000 &&
         (!('sellUsd' in data) || data.sellUsd == null || (data.sellUsd is number && data.sellUsd >= 0 && data.sellUsd <= 100000000)) &&
+        (!('expiryDate' in data) || data.expiryDate == null || data.expiryDate == '' || (data.expiryDate is string && data.expiryDate.matches('^\\d{4}-\\d{2}-\\d{2}$'))) &&
         data.ceoUid is string && data.ceoUid.size() >= 1 && data.ceoUid.size() <= 128 &&
         isValidTimestamp(data.updatedAt);
     }
@@ -147,6 +151,8 @@ service cloud.firestore {
       return data.code is string && isValidId(data.code) &&
         data.costEgp is number && data.costEgp >= 0 && data.costEgp <= 100000000 &&
         (!('costUsd' in data) || data.costUsd == null || (data.costUsd is number && data.costUsd >= 0 && data.costUsd <= 100000000)) &&
+        (!('costCurrency' in data) || data.costCurrency == null || data.costCurrency in ['USD', 'EGP']) &&
+        (!('costAmount' in data) || data.costAmount == null || (data.costAmount is number && data.costAmount >= 0 && data.costAmount <= 100000000)) &&
         data.ceoUid is string && data.ceoUid.size() >= 1 && data.ceoUid.size() <= 128 &&
         isValidTimestamp(data.updatedAt);
     }
@@ -179,34 +185,45 @@ service cloud.firestore {
         isValidTimestamp(data.createdAt);
     }
 
+    function isOptNonNeg(data, key, maxVal) {
+      return !(key in data) || data[key] == null || (data[key] is number && data[key] >= 0 && data[key] <= maxVal);
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
     function isValidInvoice(data) {
       return data.invoiceNo is string && data.invoiceNo.size() >= 1 && data.invoiceNo.size() <= 40 &&
         data.date is string && data.date.size() >= 4 && data.date.size() <= 20 &&
         data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 160 &&
         data.paymentStatus is string && data.paymentStatus.size() >= 1 && data.paymentStatus.size() <= 40 &&
-        data.discountSdg is number && data.discountSdg >= 0 && data.discountSdg <= 1000000000 &&
-        data.exchangeRateSnapshot is number && data.exchangeRateSnapshot > 0 && data.exchangeRateSnapshot <= 10000000 &&
+        data.discountSdg is number && data.discountSdg >= 0 &&
+        data.exchangeRateSnapshot is number && data.exchangeRateSnapshot > 0 &&
         data.invoiceType in ['FINAL', 'PROFORMA'] &&
         data.lines is list && data.lines.size() >= 1 && data.lines.size() <= 200 &&
         data.lines[0] is map &&
-        data.subtotalSdg is number && data.subtotalSdg >= 0 && data.subtotalSdg <= 100000000000 &&
-        data.netTotalSdg is number && data.netTotalSdg >= 0 && data.netTotalSdg <= 100000000000 &&
-        (!('subtotalUsd' in data) || data.subtotalUsd == null || (data.subtotalUsd is number && data.subtotalUsd >= 0 && data.subtotalUsd <= 100000000)) &&
-        (!('discountUsd' in data) || data.discountUsd == null || (data.discountUsd is number && data.discountUsd >= 0 && data.discountUsd <= 100000000)) &&
-        (!('netTotalUsd' in data) || data.netTotalUsd == null || (data.netTotalUsd is number && data.netTotalUsd >= 0 && data.netTotalUsd <= 100000000)) &&
-        (!('paidAmountUsd' in data) || data.paidAmountUsd == null || (data.paidAmountUsd is number && data.paidAmountUsd >= 0 && data.paidAmountUsd <= 100000000)) &&
-        (!('paidAmountSdg' in data) || data.paidAmountSdg == null || (data.paidAmountSdg is number && data.paidAmountSdg >= 0 && data.paidAmountSdg <= 100000000000)) &&
-        (!('bankakRef' in data) || data.bankakRef == null || (data.bankakRef is string && data.bankakRef.size() <= 80)) &&
-        (!('customerPhone' in data) || data.customerPhone == null || (data.customerPhone is string && data.customerPhone.size() <= 40)) &&
+        data.subtotalSdg is number && data.subtotalSdg >= 0 &&
+        data.netTotalSdg is number && data.netTotalSdg >= 0 &&
+        isOptNonNeg(data, 'subtotalUsd', 100000000) &&
+        isOptNonNeg(data, 'discountUsd', 100000000) &&
+        isOptNonNeg(data, 'netTotalUsd', 100000000) &&
+        isOptNonNeg(data, 'paidAmountUsd', 100000000) &&
+        isOptNonNeg(data, 'paidAmountSdg', 100000000000) &&
+        (!('invoiceCurrency' in data) || data.invoiceCurrency == null || data.invoiceCurrency in ['SDG', 'USD', 'EGP']) &&
+        (!('referenceCurrency' in data) || data.referenceCurrency == null || data.referenceCurrency in ['USD', 'EGP']) &&
+        isOptNonNeg(data, 'referenceRateSnapshot', 10000000) &&
+        isOptNonNeg(data, 'subtotalRef', 100000000) &&
+        isOptNonNeg(data, 'discountRef', 100000000) &&
+        isOptNonNeg(data, 'netTotalRef', 100000000) &&
+        isOptNonNeg(data, 'paidAmountRef', 100000000) &&
+        isOptStr(data, 'bankakRef', 80) &&
+        isOptStr(data, 'customerPhone', 40) &&
         data.companyId is string && isValidId(data.companyId) &&
-        data.ceoUid is string && data.ceoUid.size() >= 1 && data.ceoUid.size() <= 128 &&
-        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
-        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
+        data.ceoUid is string && data.ceoUid.size() >= 1 &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 &&
+        data.createdByName is string && data.createdByName.size() >= 1 &&
         data.isDeleted is bool &&
-        (!('deletedAt' in data) || data.deletedAt == null || isValidTimestamp(data.deletedAt)) &&
-        (!('deletedByUid' in data) || data.deletedByUid == null || (data.deletedByUid is string && data.deletedByUid.size() <= 128)) &&
-        (!('deletedByName' in data) || data.deletedByName == null || (data.deletedByName is string && data.deletedByName.size() <= 120)) &&
-        (!('restoredAt' in data) || data.restoredAt == null || isValidTimestamp(data.restoredAt)) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -301,7 +318,8 @@ service cloud.firestore {
         isValidId(companyId) &&
         incoming().keys().hasAll(['name', 'inviteCode', 'exchangeRate', 'currency', 'ownerUid', 'createdAt', 'updatedAt']) &&
         incoming().keys().hasOnly([
-          'name', 'inviteCode', 'exchangeRate', 'currency', 'ownerUid',
+          'name', 'inviteCode', 'exchangeRate', 'egpExchangeRate', 'baseCurrency', 'expiryAlertDays',
+          'currency', 'ownerUid',
           'logoDataUrl', 'primaryColorHex', 'accentColorHex',
           'bankakAccountNumber', 'bankakAccountName', 'createdAt', 'updatedAt'
         ]) &&
@@ -317,7 +335,7 @@ service cloud.firestore {
         incoming().currency == existing().currency &&
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'exchangeRate', 'inviteCode',
+          'name', 'exchangeRate', 'egpExchangeRate', 'baseCurrency', 'expiryAlertDays', 'inviteCode',
           'logoDataUrl', 'primaryColorHex', 'accentColorHex',
           'bankakAccountNumber', 'bankakAccountName', 'updatedAt'
         ]);
@@ -373,7 +391,7 @@ service cloud.firestore {
         allow create: if isSignedIn() &&
           isValidId(companyId) && isValidId(code) &&
           incoming().keys().hasAll(['code', 'name', 'category', 'manualQty', 'soldQty', 'reorderLevel', 'sellSdg', 'ceoUid', 'updatedAt']) &&
-          incoming().keys().hasOnly(['code', 'name', 'category', 'manualQty', 'soldQty', 'reorderLevel', 'sellSdg', 'sellUsd', 'ceoUid', 'updatedAt']) &&
+          incoming().keys().hasOnly(['code', 'name', 'category', 'manualQty', 'soldQty', 'reorderLevel', 'sellSdg', 'sellUsd', 'expiryDate', 'ceoUid', 'updatedAt']) &&
           incoming().code == code &&
           isValidProduct(incoming()) &&
           isCompanyAdmin(companyId) &&
@@ -385,7 +403,7 @@ service cloud.firestore {
           isCompanyAdmin(companyId) &&
           incoming().code == existing().code &&
           incoming().ceoUid == existing().ceoUid &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'manualQty', 'soldQty', 'reorderLevel', 'sellSdg', 'sellUsd', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'manualQty', 'soldQty', 'reorderLevel', 'sellSdg', 'sellUsd', 'expiryDate', 'updatedAt']);
 
         allow delete: if isSignedIn() && isValidId(companyId) && isValidId(code) && isCompanyAdmin(companyId);
       }
@@ -398,7 +416,7 @@ service cloud.firestore {
         allow create: if isSignedIn() &&
           isValidId(companyId) && isValidId(code) &&
           incoming().keys().hasAll(['code', 'costEgp', 'ceoUid', 'updatedAt']) &&
-          incoming().keys().hasOnly(['code', 'costEgp', 'costUsd', 'ceoUid', 'updatedAt']) &&
+          incoming().keys().hasOnly(['code', 'costEgp', 'costUsd', 'costCurrency', 'costAmount', 'ceoUid', 'updatedAt']) &&
           incoming().code == code &&
           isValidProductCost(incoming()) &&
           isCompanyAdmin(companyId) &&
@@ -410,7 +428,7 @@ service cloud.firestore {
           isCompanyAdmin(companyId) &&
           incoming().code == existing().code &&
           incoming().ceoUid == existing().ceoUid &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['costEgp', 'costUsd', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['costEgp', 'costUsd', 'costCurrency', 'costAmount', 'updatedAt']);
 
         allow delete: if isSignedIn() && isValidId(companyId) && isValidId(code) && isCompanyAdmin(companyId);
       }
@@ -483,6 +501,8 @@ service cloud.firestore {
             'invoiceNo', 'date', 'customerName', 'customerPhone', 'paymentStatus', 'discountSdg',
             'exchangeRateSnapshot', 'invoiceType', 'lines', 'subtotalSdg', 'netTotalSdg',
             'subtotalUsd', 'discountUsd', 'netTotalUsd', 'paidAmountUsd', 'paidAmountSdg', 'bankakRef',
+            'invoiceCurrency', 'referenceCurrency', 'referenceRateSnapshot',
+            'subtotalRef', 'discountRef', 'netTotalRef', 'paidAmountRef',
             'companyId', 'ceoUid', 'createdByUid', 'createdByName', 'isDeleted', 'createdAt', 'updatedAt'
           ]) &&
           incoming().companyId == companyId &&
@@ -502,6 +522,7 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'invoiceNo', 'date', 'paymentStatus', 'invoiceType',
+            'invoiceCurrency', 'referenceCurrency', 'paidAmountRef',
             'paidAmountUsd', 'paidAmountSdg', 'bankakRef', 'customerPhone',
             'isDeleted', 'deletedAt', 'deletedByUid', 'deletedByName', 'restoredAt', 'updatedAt'
           ]);

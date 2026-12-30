@@ -21,10 +21,12 @@ import {
   CompanyRole,
   CurrencyCodes,
   DEFAULT_EGP_RATE,
+  DEFAULT_EXPIRY_ALERT_DAYS,
   DEFAULT_USD_RATE,
   InvoiceTypes,
   LicensePlans,
   LicenseStatus,
+  normalizeExpiryDate,
   PaymentMethods,
   todayString,
   TRIAL_DURATION_DAYS,
@@ -176,6 +178,11 @@ export function observeCompany(
       const d = snap.data();
       const rawRate = Number(d.exchangeRate || 0);
       const rawEgpRate = Number(d.egpExchangeRate || 0);
+      const rawAlertDays = Math.round(Number(d.expiryAlertDays || 0));
+      const clampedAlertDays =
+        rawAlertDays >= 1 && rawAlertDays <= 365
+          ? rawAlertDays
+          : DEFAULT_EXPIRY_ALERT_DAYS;
       onData({
         id: snap.id,
         name: String(d.name || ""),
@@ -184,6 +191,7 @@ export function observeCompany(
         egpExchangeRate: rawEgpRate > 0 ? rawEgpRate : DEFAULT_EGP_RATE,
         baseCurrency: CurrencyCodes.normalizeForeign(String(d.baseCurrency || "USD")),
         currency: String(d.currency || "SDG"),
+        expiryAlertDays: clampedAlertDays,
         ownerUid: String(d.ownerUid || ""),
         logoDataUrl: String(d.logoDataUrl || ""),
         primaryColorHex: String(d.primaryColorHex || ""),
@@ -252,6 +260,7 @@ export function observeProducts(
             reorderLevel: Number(data.reorderLevel || 0),
             sellUsd: Number(data.sellUsd || 0),
             sellSdg: Number(data.sellSdg || 0),
+            expiryDate: normalizeExpiryDate(String(data.expiryDate || "")),
             ceoUid: String(data.ceoUid || ""),
           };
         })
@@ -826,6 +835,7 @@ export async function createCompany(params: {
     egpExchangeRate: DEFAULT_EGP_RATE,
     baseCurrency: CurrencyCodes.USD,
     currency: "SDG",
+    expiryAlertDays: DEFAULT_EXPIRY_ALERT_DAYS,
     ownerUid: params.uid,
     ...(trimmedBankakNo ? { bankakAccountNumber: trimmedBankakNo } : {}),
     ...(trimmedBankakName ? { bankakAccountName: trimmedBankakName } : {}),
@@ -995,6 +1005,14 @@ export async function updateBaseCurrency(companyId: string, baseCurrency: Foreig
   });
 }
 
+export async function updateExpiryAlertDays(companyId: string, days: number) {
+  const clamped = Math.max(1, Math.min(365, Math.round(days)));
+  await updateDoc(companyDocRef(companyId), {
+    expiryAlertDays: clamped,
+    updatedAt: serverTimestamp(),
+  });
+}
+
 export async function setInviteCodeActive(inviteCode: string, isActive: boolean) {
   await updateDoc(doc(inviteCodesCol(), inviteCode), {
     isActive,
@@ -1041,6 +1059,7 @@ export async function saveProduct(params: {
   costAmount?: number;
   sellUsd: number;
   sellSdgOverride?: number;
+  expiryDate?: string;
   exchangeRate: number;
 }) {
   const docId = await safeId(params.code, "P");
@@ -1051,6 +1070,7 @@ export async function saveProduct(params: {
   const costUsd = Math.max(0, params.costUsd);
   const costCurrency = CurrencyCodes.normalizeForeign(params.costCurrency ?? "USD");
   const costAmount = Math.max(0, params.costAmount ?? costUsd);
+  const normExpiry = normalizeExpiryDate(params.expiryDate);
 
   if (params.isNew) {
     batch.set(doc(productsCol(params.companyId), docId), {
@@ -1062,6 +1082,7 @@ export async function saveProduct(params: {
       reorderLevel: Math.max(0, Math.round(params.reorderLevel)),
       sellUsd,
       sellSdg,
+      expiryDate: normExpiry,
       ceoUid: params.ceoUid,
       updatedAt: serverTimestamp(),
     });
@@ -1073,6 +1094,7 @@ export async function saveProduct(params: {
       reorderLevel: Math.max(0, Math.round(params.reorderLevel)),
       sellUsd,
       sellSdg,
+      expiryDate: normExpiry,
       updatedAt: serverTimestamp(),
     });
   }

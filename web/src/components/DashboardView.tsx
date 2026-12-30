@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   AlertTriangle,
   Archive,
-  ArrowLeftRight,
-  Check,
+  CalendarClock,
   Edit3,
   FilePlus2,
   MessageCircle,
@@ -19,6 +18,7 @@ import {
 import {
   CurrencyCodes,
   DEFAULT_EGP_RATE,
+  DEFAULT_EXPIRY_ALERT_DAYS,
   DEFAULT_USD_RATE,
   fmtCurrency,
   fmtNum,
@@ -35,7 +35,6 @@ import {
   type Product,
 } from "../types/models";
 import { openWhatsApp, sanitizePhoneForWhatsApp } from "../lib/shareInvoice";
-import { ModalShell } from "./BrandUI";
 import { CustomerFormModal } from "./CustomerFormModal";
 import { MonthlySalesChart } from "./MonthlySalesChart";
 
@@ -43,6 +42,9 @@ export function DashboardView({
   exchangeRate,
   egpExchangeRate,
   baseCurrency,
+  expiryAlertDays = DEFAULT_EXPIRY_ALERT_DAYS,
+  expiredCount = 0,
+  expiringSoonCount = 0,
   products,
   invoices,
   customerRecords,
@@ -57,9 +59,6 @@ export function DashboardView({
   onOpenTeam,
   onOpenDebts,
   onViewArchivedInvoices,
-  onUpdateRate,
-  onUpdateEgpRate,
-  onUpdateBaseCurrency,
   onAddCustomer,
   onUpdateCustomerPhone,
   onStartNewSale,
@@ -68,11 +67,16 @@ export function DashboardView({
   onViewProformaInvoices,
   onViewLowStock,
   onViewOutStock,
+  onViewExpiringProducts,
+  onViewExpiredProducts,
   onViewAllInventory,
 }: {
   exchangeRate: number;
   egpExchangeRate: number;
   baseCurrency: ForeignCurrency;
+  expiryAlertDays?: number;
+  expiredCount?: number;
+  expiringSoonCount?: number;
   products: Product[];
   invoices: Invoice[];
   customerRecords: CustomerRecord[];
@@ -87,9 +91,6 @@ export function DashboardView({
   onOpenTeam: () => void;
   onOpenDebts: () => void;
   onViewArchivedInvoices: () => void;
-  onUpdateRate: (rate: number) => void;
-  onUpdateEgpRate: (rate: number) => void;
-  onUpdateBaseCurrency: (curr: ForeignCurrency) => void;
   onAddCustomer: (name: string, phone: string) => void;
   onUpdateCustomerPhone: (customerName: string, phone: string) => void | Promise<void>;
   onStartNewSale: () => void;
@@ -98,6 +99,8 @@ export function DashboardView({
   onViewProformaInvoices: () => void;
   onViewLowStock: () => void;
   onViewOutStock: () => void;
+  onViewExpiringProducts: () => void;
+  onViewExpiredProducts: () => void;
   onViewAllInventory: () => void;
 }) {
   const safeUsdRate = exchangeRate > 0 ? exchangeRate : DEFAULT_USD_RATE;
@@ -106,56 +109,9 @@ export function DashboardView({
   const refSymbol = CurrencyCodes.symbol(baseCurrency);
   const refShort = CurrencyCodes.shortLabelAr(baseCurrency);
 
-  const [usdDraft, setUsdDraft] = useState(String(safeUsdRate));
-  const [egpDraft, setEgpDraft] = useState(String(safeEgpRate));
-  const [usdError, setUsdError] = useState<string | null>(null);
-  const [egpError, setEgpError] = useState<string | null>(null);
-  const [confirmJump, setConfirmJump] = useState<{
-    currency: ForeignCurrency;
-    oldRate: number;
-    newRate: number;
-  } | null>(null);
-
   const [showAddCustomer, setShowAddCustomer] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<CustomerRecord | null>(null);
   const [customerSearch, setCustomerSearch] = useState("");
-
-  useEffect(() => {
-    setUsdDraft(String(safeUsdRate));
-    setUsdError(null);
-  }, [safeUsdRate]);
-
-  useEffect(() => {
-    setEgpDraft(String(safeEgpRate));
-    setEgpError(null);
-  }, [safeEgpRate]);
-
-  const parsedUsdDraft = Number.parseFloat(usdDraft);
-  const parsedEgpDraft = Number.parseFloat(egpDraft);
-  const usdDirty =
-    Number.isFinite(parsedUsdDraft) &&
-    Math.abs(parsedUsdDraft - safeUsdRate) > 0.001;
-  const egpDirty =
-    Number.isFinite(parsedEgpDraft) &&
-    Math.abs(parsedEgpDraft - safeEgpRate) > 0.001;
-
-  const submitRate = (currency: ForeignCurrency) => {
-    const raw = currency === "USD" ? usdDraft.trim() : egpDraft.trim();
-    const parsed = Number.parseFloat(raw);
-    const oldRate = currency === "USD" ? safeUsdRate : safeEgpRate;
-    const setErr = currency === "USD" ? setUsdError : setEgpError;
-    if (!raw || !Number.isFinite(parsed) || parsed <= 0) {
-      setErr("أدخل سعر صرف صحيح أكبر من صفر");
-      return;
-    }
-    setErr(null);
-    if (oldRate > 0 && Math.abs(parsed - oldRate) / oldRate > 0.3) {
-      setConfirmJump({ currency, oldRate, newRate: parsed });
-      return;
-    }
-    if (currency === "USD") onUpdateRate(parsed);
-    else onUpdateEgpRate(parsed);
-  };
 
   const finalInvoices = invoices.filter((i) => i.isFinal);
   const proformaCount = invoices.filter((i) => i.isProforma).length;
@@ -411,6 +367,52 @@ export function DashboardView({
         />
       </div>
 
+      {/* Conditional Expiry Alert Card */}
+      {(expiredCount > 0 || expiringSoonCount > 0) && (
+        <button
+          type="button"
+          onClick={() =>
+            expiredCount > 0
+              ? onViewExpiredProducts()
+              : onViewExpiringProducts()
+          }
+          className="expressive-card expressive-card-interactive flex min-h-[72px] w-full items-center justify-between gap-3 rounded-3xl border px-5 py-3.5 text-right cursor-pointer"
+          style={
+            expiredCount > 0
+              ? {
+                  background: "var(--out-bg)",
+                  color: "var(--out-fg)",
+                  borderColor: "var(--out-fg)",
+                }
+              : {
+                  background: "var(--low-bg)",
+                  color: "var(--low-fg)",
+                  borderColor: "var(--low-fg)",
+                }
+          }
+        >
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/60">
+              <CalendarClock className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-sm font-extrabold">
+                تنبيه صلاحية الأصناف
+              </p>
+              <p className="text-xs font-bold opacity-90">
+                {expiredCount > 0 && `${expiredCount} منتهي الصلاحية`}
+                {expiredCount > 0 && expiringSoonCount > 0 && " • "}
+                {expiringSoonCount > 0 &&
+                  `${expiringSoonCount} ينتهي خلال ${expiryAlertDays} يوم`}
+              </p>
+            </div>
+          </div>
+          <span className="shrink-0 text-xs font-extrabold underline">
+            مراجعة المخزون
+          </span>
+        </button>
+      )}
+
       {/* Monthly Sales & Profit Recharts Chart */}
       <MonthlySalesChart
         invoices={invoices}
@@ -419,101 +421,8 @@ export function DashboardView({
         egpRate={safeEgpRate}
       />
 
-      {/* Refined Dual Reference Currency & Exchange Rates + Unified Customer Directory */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        {/* Dual Exchange Rate Card */}
-        <div className="expressive-card flex flex-col gap-3.5 rounded-3xl p-5">
-          <div className="flex items-center gap-2.5">
-            <div
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
-              style={{
-                background: "var(--primary-container)",
-                color: "var(--on-primary-container)",
-              }}
-            >
-              <ArrowLeftRight className="h-5 w-5" />
-            </div>
-            <div>
-              <h3 className="text-sm font-extrabold">
-                العملة المرجعية وأسعار الصرف
-              </h3>
-              <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                اختر العملة النشطة واضبط كل سعر صرف في حقله المنفصل بدقة.
-              </p>
-            </div>
-          </div>
-
-          {/* Segmented Base Currency Toggle */}
-          <div
-            className="grid grid-cols-2 gap-1.5 rounded-2xl border p-1"
-            style={{
-              background: "var(--bg-surface-low)",
-              borderColor: "var(--border-subtle)",
-            }}
-          >
-            {(["USD", "EGP"] as const).map((curr) => {
-              const isActive = baseCurrency === curr;
-              return (
-                <button
-                  key={curr}
-                  type="button"
-                  onClick={() => {
-                    if (!isActive) onUpdateBaseCurrency(curr);
-                  }}
-                  className="press-spring flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-extrabold cursor-pointer"
-                  style={{
-                    background: isActive ? "var(--primary)" : "transparent",
-                    color: isActive
-                      ? "var(--on-primary)"
-                      : "var(--text-primary)",
-                  }}
-                >
-                  {isActive && <Check className="h-3.5 w-3.5" />}
-                  <span>
-                    {curr === "USD" ? "دولار (USD $)" : "جنيه مصري (EGP ج.م)"}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* USD Equation Row */}
-          <RateEquationBox
-            currency="USD"
-            label="الدولار الأمريكي"
-            equationPrefix="1 $ ="
-            isActive={baseCurrency === "USD"}
-            draft={usdDraft}
-            savedRate={safeUsdRate}
-            dirty={usdDirty}
-            error={usdError}
-            onDraftChange={(v) => {
-              setUsdDraft(v);
-              setUsdError(null);
-            }}
-            onSave={() => submitRate("USD")}
-          />
-
-          {/* EGP Equation Row */}
-          <RateEquationBox
-            currency="EGP"
-            label="الجنيه المصري"
-            equationPrefix="1 ج.م ="
-            isActive={baseCurrency === "EGP"}
-            draft={egpDraft}
-            savedRate={safeEgpRate}
-            dirty={egpDirty}
-            error={egpError}
-            onDraftChange={(v) => {
-              setEgpDraft(v);
-              setEgpError(null);
-            }}
-            onSave={() => submitRate("EGP")}
-          />
-        </div>
-
-        {/* Unified Customer Directory */}
-        <div className="expressive-card flex flex-col gap-3 rounded-3xl p-5">
+      {/* Unified Customer Directory */}
+      <div className="expressive-card flex flex-col gap-3 rounded-3xl p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <div
@@ -640,7 +549,6 @@ export function DashboardView({
               })}
             </div>
           )}
-        </div>
       </div>
 
       {showAddCustomer && (
@@ -661,179 +569,6 @@ export function DashboardView({
           }}
           onClose={() => setEditingCustomer(null)}
         />
-      )}
-
-      {confirmJump && (
-        <ModalShell
-          title="تأكيد تغيير كبير في سعر الصرف"
-          onClose={() => setConfirmJump(null)}
-          maxWidth="max-w-sm"
-        >
-          <div className="flex flex-col gap-4">
-            <p className="text-sm leading-relaxed">
-              السعر الجديد لـ{" "}
-              <strong>{CurrencyCodes.labelAr(confirmJump.currency)}</strong>{" "}
-              يختلف بأكثر من <strong>30%</strong> عن السعر الحالي:
-            </p>
-            <div
-              className="rounded-2xl p-3 text-center text-sm font-extrabold"
-              style={{
-                background: "var(--low-bg)",
-                color: "var(--low-fg)",
-              }}
-            >
-              {fmtNum(confirmJump.oldRate)} ← {fmtNum(confirmJump.newRate)} ج.س
-            </div>
-            <div className="flex gap-2.5">
-              <button
-                type="button"
-                onClick={() => setConfirmJump(null)}
-                className="min-h-[48px] flex-1 rounded-full border text-sm font-bold cursor-pointer"
-                style={{ borderColor: "var(--border-subtle)" }}
-              >
-                إلغاء
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (confirmJump.currency === "USD") {
-                    onUpdateRate(confirmJump.newRate);
-                  } else {
-                    onUpdateEgpRate(confirmJump.newRate);
-                  }
-                  setConfirmJump(null);
-                }}
-                className="min-h-[48px] flex-1 rounded-full text-sm font-extrabold cursor-pointer"
-                style={{
-                  background: "var(--primary)",
-                  color: "var(--on-primary)",
-                }}
-              >
-                تأكيد الحفظ
-              </button>
-            </div>
-          </div>
-        </ModalShell>
-      )}
-    </div>
-  );
-}
-
-function RateEquationBox({
-  currency,
-  label,
-  equationPrefix,
-  isActive,
-  draft,
-  savedRate,
-  dirty,
-  error,
-  onDraftChange,
-  onSave,
-}: {
-  currency: ForeignCurrency;
-  label: string;
-  equationPrefix: string;
-  isActive: boolean;
-  draft: string;
-  savedRate: number;
-  dirty: boolean;
-  error: string | null;
-  onDraftChange: (v: string) => void;
-  onSave: () => void;
-}) {
-  const numericPreview = Number.parseFloat(draft);
-  const previewRate =
-    Number.isFinite(numericPreview) && numericPreview > 0
-      ? numericPreview
-      : savedRate;
-  const symbol = CurrencyCodes.symbol(currency);
-
-  return (
-    <div
-      className="flex flex-col gap-2 rounded-2xl border-[1.5px] p-3.5 transition"
-      style={{
-        background: isActive
-          ? "color-mix(in srgb, var(--primary) 9%, var(--bg-card))"
-          : "var(--bg-surface-low)",
-        borderColor: error
-          ? "var(--out-fg)"
-          : isActive
-            ? "color-mix(in srgb, var(--primary) 55%, transparent)"
-            : "var(--border-subtle)",
-      }}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-extrabold">{label}</span>
-        {isActive && (
-          <span
-            className="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold"
-            style={{
-              background: "var(--primary)",
-              color: "var(--on-primary)",
-            }}
-          >
-            النشط حالياً
-          </span>
-        )}
-      </div>
-
-      <div className="flex items-center gap-2">
-        <span
-          className="font-latin shrink-0 text-sm font-extrabold"
-          style={{ color: isActive ? "var(--primary)" : "var(--text-secondary)" }}
-        >
-          {equationPrefix}
-        </span>
-        <input
-          type="number"
-          step="any"
-          dir="ltr"
-          value={draft}
-          onChange={(e) => onDraftChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && dirty) onSave();
-          }}
-          className="font-latin min-h-[44px] min-w-0 flex-1 rounded-xl border px-3 text-sm font-extrabold outline-none"
-          style={{
-            background: "var(--bg-card)",
-            borderColor: error
-              ? "var(--out-fg)"
-              : isActive
-                ? "color-mix(in srgb, var(--primary) 45%, transparent)"
-                : "var(--border-subtle)",
-            color: "var(--text-primary)",
-          }}
-        />
-        <span className="shrink-0 text-xs font-bold" style={{ color: "var(--text-secondary)" }}>
-          ج.س
-        </span>
-        <button
-          type="button"
-          disabled={!dirty}
-          onClick={onSave}
-          className="press-spring min-h-[44px] shrink-0 rounded-full px-4 text-xs font-extrabold cursor-pointer disabled:opacity-40"
-          style={{
-            background: isActive ? "var(--primary)" : "var(--text-primary)",
-            color: "var(--on-primary)",
-          }}
-        >
-          حفظ
-        </button>
-      </div>
-
-      {error ? (
-        <p className="text-[11px] font-bold" style={{ color: "var(--out-fg)" }}>
-          {error}
-        </p>
-      ) : (
-        <p
-          className="text-[11px] font-semibold"
-          style={{ color: "var(--text-secondary)" }}
-        >
-          معاينة: <strong className="font-latin">100 {symbol}</strong> ={" "}
-          <strong>{fmtNum(100 * previewRate)} ج.س</strong>
-        </p>
       )}
     </div>
   );

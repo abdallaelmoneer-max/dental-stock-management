@@ -46,6 +46,7 @@ data class CompanyDoc(
     val exchangeRate: Double = DEFAULT_USD_RATE,
     val egpExchangeRate: Double = DEFAULT_EGP_RATE,
     val baseCurrency: String = CurrencyCodes.USD,
+    val expiryAlertDays: Int = DEFAULT_EXPIRY_ALERT_DAYS,
     val currency: String = "SDG",
     val ownerUid: String = "",
     val logoDataUrl: String = "",
@@ -101,6 +102,7 @@ data class CloudProduct(
     val reorderLevel: Long = 0L,
     val sellSdg: Double = 0.0,
     val sellUsd: Double? = null,
+    val expiryDate: String = "",
     val ceoUid: String = "",
     val updatedAt: Timestamp? = null
 ) {
@@ -133,7 +135,8 @@ data class CloudProduct(
             costUsd = costUsd,
             sellUsd = resolvedSellUsd,
             costCurrency = normCurrency,
-            costAmount = resolvedAmount
+            costAmount = resolvedAmount,
+            expiryDate = ExpiryDateUtils.normalize(expiryDate)
         )
     }
 }

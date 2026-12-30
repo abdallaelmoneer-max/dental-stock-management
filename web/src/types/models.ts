@@ -3,6 +3,7 @@ import type { Timestamp } from "firebase/firestore";
 export const FOUNDER_EMAIL = "abdallamoneer31@gmail.com";
 export const DEFAULT_USD_RATE = 2600;
 export const DEFAULT_EGP_RATE = 52;
+export const DEFAULT_EXPIRY_ALERT_DAYS = 60;
 export const TRIAL_DURATION_DAYS = 14;
 
 export type ForeignCurrency = "USD" | "EGP";
@@ -78,8 +79,12 @@ export const StockStatus = {
   IN: "متوفر",
   LOW: "منخفض",
   OUT: "منتهي",
-  all: ["الكل", "متوفر", "منخفض", "منتهي"] as const,
+  EXPIRING_SOON: "قريب الانتهاء",
+  EXPIRED: "منتهي الصلاحية",
+  all: ["الكل", "متوفر", "منخفض", "منتهي", "قريب الانتهاء", "منتهي الصلاحية"] as const,
 } as const;
+
+export type ExpiryStatus = "NONE" | "VALID" | "EXPIRING_SOON" | "EXPIRED";
 
 export const PaymentMethods = {
   CASH: "نقدي",
@@ -143,6 +148,7 @@ export interface CompanyDoc {
   egpExchangeRate: number;
   baseCurrency: ForeignCurrency;
   currency: string;
+  expiryAlertDays: number;
   ownerUid: string;
   logoDataUrl?: string;
   primaryColorHex?: string;
@@ -170,6 +176,7 @@ export interface CloudProductDoc {
   reorderLevel: number;
   sellUsd: number;
   sellSdg: number;
+  expiryDate?: string;
   ceoUid: string;
 }
 
@@ -191,6 +198,7 @@ export interface Product {
   costAmount: number;
   sellUsd: number;
   sellSdg: number;
+  expiryDate: string;
 }
 
 export function getCurrentQty(p: Product): number {
@@ -240,6 +248,33 @@ export function getStockStatus(p: Product): (typeof StockStatus)["IN" | "LOW" | 
   if (qty <= 0) return StockStatus.OUT;
   if (qty <= p.reorderLevel) return StockStatus.LOW;
   return StockStatus.IN;
+}
+
+export function normalizeExpiryDate(raw?: string | null): string {
+  const v = String(raw || "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "";
+}
+
+export function getDaysUntilExpiry(expiryDate?: string | null): number | null {
+  const norm = normalizeExpiryDate(expiryDate);
+  if (!norm) return null;
+  const [y, m, d] = norm.split("-").map(Number);
+  if (!y || !m || !d) return null;
+  const targetUtc = Date.UTC(y, m - 1, d);
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((targetUtc - todayUtc) / (24 * 60 * 60 * 1000));
+}
+
+export function getExpiryStatus(
+  expiryDate?: string | null,
+  alertDays = DEFAULT_EXPIRY_ALERT_DAYS
+): ExpiryStatus {
+  const days = getDaysUntilExpiry(expiryDate);
+  if (days === null) return "NONE";
+  if (days < 0) return "EXPIRED";
+  if (days <= Math.max(1, Math.min(365, Math.round(alertDays)))) return "EXPIRING_SOON";
+  return "VALID";
 }
 
 export interface CustomerRecord {

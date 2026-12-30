@@ -30,11 +30,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -52,6 +55,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +94,7 @@ fun InventoryScreen(
     exchangeRate: Double,
     egpExchangeRate: Double = DEFAULT_EGP_RATE,
     baseCurrency: String = CurrencyCodes.USD,
+    expiryAlertDays: Int = com.example.data.DEFAULT_EXPIRY_ALERT_DAYS,
     statusFilter: String,
     isCeo: Boolean = true,
     onStatusFilterChange: (String) -> Unit,
@@ -103,7 +108,8 @@ fun InventoryScreen(
         sellUsd: Double,
         costCurrency: String,
         costAmount: Double,
-        sellSdgOverride: Double?
+        sellSdgOverride: Double?,
+        expiryDate: String
     ) -> Unit,
     onQuickRestock: (Product, Int) -> Unit,
     onDeleteProduct: (Product) -> Unit = {}
@@ -117,22 +123,29 @@ fun InventoryScreen(
         listOf("الكل") + products.map { it.category }.distinct().sorted()
     }
 
-    val statusCounts = remember(products) {
+    val statusCounts = remember(products, expiryAlertDays) {
         mapOf(
             Product.STATUS_ALL to products.size,
             Product.STATUS_IN to products.count { it.stockStatus == Product.STATUS_IN },
             Product.STATUS_LOW to products.count { it.stockStatus == Product.STATUS_LOW },
-            Product.STATUS_OUT to products.count { it.stockStatus == Product.STATUS_OUT }
+            Product.STATUS_OUT to products.count { it.stockStatus == Product.STATUS_OUT },
+            Product.STATUS_EXPIRING_SOON to products.count { it.expiryStatus(expiryAlertDays) == com.example.data.ExpiryStatus.EXPIRING_SOON },
+            Product.STATUS_EXPIRED to products.count { it.expiryStatus(expiryAlertDays) == com.example.data.ExpiryStatus.EXPIRED }
         )
     }
 
-    val filtered = remember(products, search, statusFilter, selectedCategory) {
+    val filtered = remember(products, search, statusFilter, selectedCategory, expiryAlertDays) {
         products.filter { p ->
             val matchesSearch = search.isBlank() ||
                 p.name.contains(search, ignoreCase = true) ||
                 p.code.contains(search, ignoreCase = true) ||
                 p.category.contains(search, ignoreCase = true)
-            val matchesStatus = statusFilter == Product.STATUS_ALL || p.stockStatus == statusFilter
+            val matchesStatus = when (statusFilter) {
+                Product.STATUS_ALL -> true
+                Product.STATUS_EXPIRING_SOON -> p.expiryStatus(expiryAlertDays) == com.example.data.ExpiryStatus.EXPIRING_SOON
+                Product.STATUS_EXPIRED -> p.expiryStatus(expiryAlertDays) == com.example.data.ExpiryStatus.EXPIRED
+                else -> p.stockStatus == statusFilter
+            }
             val matchesCategory = selectedCategory == "الكل" || p.category == selectedCategory
             matchesSearch && matchesStatus && matchesCategory
         }
@@ -194,7 +207,9 @@ fun InventoryScreen(
                         Product.STATUS_ALL,
                         Product.STATUS_IN,
                         Product.STATUS_LOW,
-                        Product.STATUS_OUT
+                        Product.STATUS_OUT,
+                        Product.STATUS_EXPIRING_SOON,
+                        Product.STATUS_EXPIRED
                     )
                     items(statuses, key = { it }) { st ->
                         val count = statusCounts[st] ?: 0
@@ -248,6 +263,7 @@ fun InventoryScreen(
                         exchangeRate = exchangeRate,
                         egpExchangeRate = egpExchangeRate,
                         baseCurrency = baseCurrency,
+                        expiryAlertDays = expiryAlertDays,
                         isCeo = isCeo,
                         onClick = { if (isCeo) editingProduct = prod }
                     )
@@ -302,8 +318,8 @@ fun InventoryScreen(
                 editingProduct?.let { onQuickRestock(it, units) }
                 editingProduct = null
             },
-            onSave = { code, name, cat, qty, reorder, costUsd, sellUsd, costCurr, costAmt, sellSdgOvr ->
-                onSaveProduct(code, name, cat, qty, reorder, costUsd, sellUsd, costCurr, costAmt, sellSdgOvr)
+            onSave = { code, name, cat, qty, reorder, costUsd, sellUsd, costCurr, costAmt, sellSdgOvr, expiry ->
+                onSaveProduct(code, name, cat, qty, reorder, costUsd, sellUsd, costCurr, costAmt, sellSdgOvr, expiry)
                 editingProduct = null
                 addingNew = false
             },
@@ -321,6 +337,7 @@ private fun InventoryProductCard(
     exchangeRate: Double,
     egpExchangeRate: Double,
     baseCurrency: String,
+    expiryAlertDays: Int,
     isCeo: Boolean,
     onClick: () -> Unit
 ) {
@@ -409,6 +426,54 @@ private fun InventoryProductCard(
                     }
                 }
                 StockStatusPill(status = product.stockStatus)
+            }
+
+            val expiryStatus = product.expiryStatus(expiryAlertDays)
+            val daysLeft = product.daysUntilExpiry()
+            if (expiryStatus != com.example.data.ExpiryStatus.NONE && daysLeft != null) {
+                val (expBg, expFg, expLabel) = when (expiryStatus) {
+                    com.example.data.ExpiryStatus.EXPIRED -> Triple(
+                        a2.outOfStockBg,
+                        a2.outOfStockFg,
+                        "منتهي الصلاحية منذ ${kotlin.math.abs(daysLeft)} يوم (${product.normalizedExpiryDate})"
+                    )
+                    com.example.data.ExpiryStatus.EXPIRING_SOON -> Triple(
+                        a2.lowStockBg,
+                        a2.lowStockFg,
+                        if (daysLeft == 0) "ينتهي اليوم (${product.normalizedExpiryDate})"
+                        else "ينتهي خلال $daysLeft يوم (${product.normalizedExpiryDate})"
+                    )
+                    else -> Triple(
+                        a2.inStockBg,
+                        a2.inStockFg,
+                        "صالح حتى ${product.normalizedExpiryDate}"
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = expBg
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Event,
+                            contentDescription = "تاريخ الصلاحية",
+                            tint = expFg,
+                            modifier = Modifier.height(14.dp)
+                        )
+                        Text(
+                            text = expLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = expFg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
 
             Surface(
@@ -555,7 +620,8 @@ private fun ProductEditDialog(
         sellUsd: Double,
         costCurrency: String,
         costAmount: Double,
-        sellSdgOverride: Double?
+        sellSdgOverride: Double?,
+        expiryDate: String
     ) -> Unit,
     onDelete: (Product) -> Unit
 ) {
@@ -589,6 +655,8 @@ private fun ProductEditDialog(
         val initSdg = (product?.sellInSdg(safeUsdRate) ?: 0.0)
         mutableStateOf(if (initSdg == 0.0) "" else fmtNum(initSdg).replace(",", ""))
     }
+    var expiryDate by remember(product?.code) { mutableStateOf(product?.normalizedExpiryDate.orEmpty()) }
+    var showExpiryPicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
     val activeCostRate = CurrencyCodes.rateFor(costCurrency, safeUsdRate, safeEgpRate)
@@ -771,6 +839,48 @@ private fun ProductEditDialog(
                         .fillMaxWidth()
                         .testTag("product_sell_sdg_input")
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = expiryDate,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("تاريخ انتهاء الصلاحية (اختياري)") },
+                        placeholder = { Text("YYYY-MM-DD") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Event, contentDescription = "تاريخ الصلاحية")
+                        },
+                        trailingIcon = {
+                            if (expiryDate.isNotBlank()) {
+                                LiveIconButton(
+                                    onClick = { expiryDate = "" },
+                                    modifier = Modifier.testTag("product_expiry_clear_button")
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "مسح التاريخ")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        colors = fieldColors,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { showExpiryPicker = true }
+                            .testTag("product_expiry_input")
+                    )
+                    FilledTonalButton(
+                        onClick = { showExpiryPicker = true },
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("product_expiry_pick_button")
+                    ) {
+                        Text(if (expiryDate.isBlank()) "اختيار" else "تغيير", fontWeight = FontWeight.Bold)
+                    }
+                }
                 Spacer(Modifier.height(2.dp))
                 val isProfit = previewProfitSdg >= 0.0
                 val statusFg = if (isProfit) a2.inStockFg else a2.outOfStockFg
@@ -843,7 +953,8 @@ private fun ProductEditDialog(
                             previewSellUsd,
                             costCurrency,
                             previewCostAmt,
-                            if (previewSellSdg > 0.0) previewSellSdg else null
+                            if (previewSellSdg > 0.0) previewSellSdg else null,
+                            expiryDate
                         )
                     }
                 },
@@ -855,6 +966,31 @@ private fun ProductEditDialog(
             TextButton(onClick = onDismiss) { Text("إلغاء") }
         }
     )
+
+    if (showExpiryPicker) {
+        val initialMillis = remember(expiryDate) {
+            com.example.data.ExpiryDateUtils.parseToUtcMillis(expiryDate)
+        }
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+        DatePickerDialog(
+            onDismissRequest = { showExpiryPicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            expiryDate = com.example.data.ExpiryDateUtils.formatMillis(millis)
+                        }
+                        showExpiryPicker = false
+                    }
+                ) { Text("تأكيد", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExpiryPicker = false }) { Text("إلغاء") }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
 
     if (showDeleteConfirm && product != null) {
         AlertDialog(

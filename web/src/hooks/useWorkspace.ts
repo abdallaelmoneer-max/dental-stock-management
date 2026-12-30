@@ -35,6 +35,7 @@ import {
   updateCustomerPhone as repoUpdateCustomerPhone,
   updateEgpExchangeRate as repoUpdateEgpRate,
   updateExchangeRate as repoUpdateRate,
+  updateExpiryAlertDays as repoUpdateExpiryAlertDays,
   updateInvoiceCurrency as repoUpdateInvoiceCurrency,
   updateInvoicePaymentStatus as repoUpdatePaymentStatus,
 } from "../lib/repository";
@@ -42,14 +43,17 @@ import { friendlyCloudErrorAr } from "../lib/errors";
 import {
   CurrencyCodes,
   DEFAULT_EGP_RATE,
+  DEFAULT_EXPIRY_ALERT_DAYS,
   DEFAULT_USD_RATE,
   fmtNum,
   formatTimestampLabel,
   FOUNDER_EMAIL,
   getCurrentQty,
+  getExpiryStatus,
   InvoiceFilters,
   InvoiceTypes,
   isLicenseBlocked,
+  normalizeExpiryDate,
   PaymentMethods,
   StockStatus,
   type AnyCurrency,
@@ -114,6 +118,7 @@ export function useWorkspace({
   const [exchangeRate, setExchangeRate] = useState(DEFAULT_USD_RATE);
   const [egpExchangeRate, setEgpExchangeRate] = useState(DEFAULT_EGP_RATE);
   const [baseCurrency, setBaseCurrency] = useState<ForeignCurrency>("USD");
+  const [expiryAlertDays, setExpiryAlertDays] = useState<number>(DEFAULT_EXPIRY_ALERT_DAYS);
   const [proformaCurrency, setProformaCurrency] = useState<AnyCurrency>("SDG");
   const [founderUid, setFounderUid] = useState(membership.ceoUid);
   const [logoDataUrl, setLogoDataUrl] = useState("");
@@ -209,6 +214,9 @@ export function useWorkspace({
           if (cmp.egpExchangeRate > 0) setEgpExchangeRate(cmp.egpExchangeRate);
           const nextBase = CurrencyCodes.normalizeForeign(cmp.baseCurrency);
           setBaseCurrency(nextBase);
+          if (cmp.expiryAlertDays >= 1 && cmp.expiryAlertDays <= 365) {
+            setExpiryAlertDays(cmp.expiryAlertDays);
+          }
           setProformaCurrency((prev) => (prev === "SDG" ? "SDG" : nextBase));
           setLogoDataUrl(cmp.logoDataUrl ?? "");
           setPrimaryColorHex(cmp.primaryColorHex ?? "");
@@ -362,9 +370,26 @@ export function useWorkspace({
           costUsd: productCosts[p.code] ?? 0,
           costCurrency,
           costAmount,
+          expiryDate: normalizeExpiryDate(p.expiryDate),
         };
       }),
     [rawProducts, productCosts, productCostDetails, exchangeRate]
+  );
+
+  const expiredProductsCount = useMemo(
+    () =>
+      products.filter(
+        (p) => getExpiryStatus(p.expiryDate, expiryAlertDays) === "EXPIRED"
+      ).length,
+    [products, expiryAlertDays]
+  );
+
+  const expiringSoonProductsCount = useMemo(
+    () =>
+      products.filter(
+        (p) => getExpiryStatus(p.expiryDate, expiryAlertDays) === "EXPIRING_SOON"
+      ).length,
+    [products, expiryAlertDays]
   );
 
   const { invoices, archivedInvoices } = useMemo(() => {
@@ -750,6 +775,17 @@ export function useWorkspace({
     }
   };
 
+  const updateExpiryAlertDays = async (days: number) => {
+    const clamped = Math.max(1, Math.min(365, Math.round(days)));
+    try {
+      await repoUpdateExpiryAlertDays(companyId, clamped);
+      setExpiryAlertDays(clamped);
+      onToast(`تم ضبط تنبيه الصلاحية إلى قبل ${clamped} يوم`, "success");
+    } catch (e) {
+      onToast(friendlyCloudErrorAr(e), "error");
+    }
+  };
+
   const addCustomer = async (
     name: string,
     phone = "",
@@ -860,6 +896,7 @@ export function useWorkspace({
     costAmount?: number;
     sellUsd: number;
     sellSdgOverride?: number;
+    expiryDate?: string;
   }) => {
     const normCurrency = CurrencyCodes.normalizeForeign(params.costCurrency ?? baseCurrency);
     const amount = params.costAmount ?? params.costUsd;
@@ -876,6 +913,7 @@ export function useWorkspace({
         costUsd: resolvedCostUsd,
         costCurrency: normCurrency,
         costAmount: amount,
+        expiryDate: normalizeExpiryDate(params.expiryDate),
       });
       onToast(`تم حفظ الصنف: ${params.name}`, "success");
     } catch (e) {
@@ -897,6 +935,7 @@ export function useWorkspace({
       costAmount: product.costAmount,
       sellUsd: product.sellUsd,
       sellSdgOverride: product.sellSdg,
+      expiryDate: product.expiryDate,
     });
   };
 
@@ -1187,6 +1226,9 @@ export function useWorkspace({
     exchangeRate,
     egpExchangeRate,
     baseCurrency,
+    expiryAlertDays,
+    expiredProductsCount,
+    expiringSoonProductsCount,
     proformaCurrency,
     setProformaCurrency,
     founderUid,
@@ -1249,6 +1291,7 @@ export function useWorkspace({
     updateExchangeRate,
     updateEgpExchangeRate,
     updateBaseCurrency,
+    updateExpiryAlertDays,
     updateCompanySettings,
     addCustomer,
     updateCustomerPhone,

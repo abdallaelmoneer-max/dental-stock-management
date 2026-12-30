@@ -14,12 +14,11 @@ import {
   Download,
   Home,
   Loader2,
-  Moon,
   Package,
   ReceiptText,
   RefreshCw,
+  Settings,
   ShieldCheck,
-  Sun,
   Users,
 } from "lucide-react";
 import {
@@ -65,9 +64,10 @@ import {
 import { CustomerDebtsModal } from "./components/CustomerDebtsModal";
 import { TrialLockView } from "./components/TrialLockView";
 import { FounderConsoleModal } from "./components/FounderConsoleModal";
+import { SettingsModal } from "./components/SettingsModal";
 
 const THEME_KEY = "dentstock_web_theme";
-const ACTIVE_COMPANY_KEY = "dentstock_active_company_id";
+const activeCompanyKeyFor = (uid: string) => `dentstock_active_company_${uid}`;
 
 function readInitialTheme(): "light" | "dark" {
   try {
@@ -90,13 +90,8 @@ export default function App() {
 
   const [companies, setCompanies] = useState<UserCompanyMembership[]>([]);
   const [loadingCompanies, setLoadingCompanies] = useState(false);
-  const [activeCompanyId, setActiveCompanyId] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem(ACTIVE_COMPANY_KEY);
-    } catch {
-      return null;
-    }
-  });
+  const [hasLoadedCompaniesOnce, setHasLoadedCompaniesOnce] = useState(false);
+  const [activeCompanyId, setActiveCompanyId] = useState<string | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [submittingCompany, setSubmittingCompany] = useState(false);
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
@@ -143,7 +138,16 @@ export default function App() {
       setCheckingAuth(false);
       if (!user) {
         setCompanies([]);
+        setActiveCompanyId(null);
+        setHasLoadedCompaniesOnce(false);
         setShowOnboarding(false);
+      } else {
+        setHasLoadedCompaniesOnce(false);
+        try {
+          setActiveCompanyId(localStorage.getItem(activeCompanyKeyFor(user.uid)));
+        } catch {
+          setActiveCompanyId(null);
+        }
       }
     });
     return () => unsub();
@@ -152,25 +156,44 @@ export default function App() {
   useEffect(() => {
     if (!currentUser) return;
     setLoadingCompanies(true);
+    let isFirstSnapshot = true;
+    const storageKey = activeCompanyKeyFor(currentUser.uid);
     const unsub = observeUserCompanies(
       currentUser.uid,
       (list) => {
         setCompanies(list);
         setLoadingCompanies(false);
+        setHasLoadedCompaniesOnce(true);
         const activeOnes = list.filter((c) => c.isActive);
         setActiveCompanyId((prev) => {
           if (prev && activeOnes.some((c) => c.companyId === prev)) return prev;
+          let saved: string | null = null;
+          try {
+            saved = localStorage.getItem(storageKey);
+          } catch {
+            saved = null;
+          }
+          if (saved && activeOnes.some((c) => c.companyId === saved)) {
+            return saved;
+          }
           const next = activeOnes[0]?.companyId ?? null;
           try {
-            if (next) localStorage.setItem(ACTIVE_COMPANY_KEY, next);
+            if (next) localStorage.setItem(storageKey, next);
           } catch {
             // ignore
           }
           return next;
         });
+        if (isFirstSnapshot) {
+          isFirstSnapshot = false;
+          setShowOnboarding(activeOnes.length === 0);
+        } else if (activeOnes.length === 0) {
+          setShowOnboarding(true);
+        }
       },
       (err) => {
         setLoadingCompanies(false);
+        setHasLoadedCompaniesOnce(true);
         addToast(friendlyCloudErrorAr(err), "error");
       }
     );
@@ -229,21 +252,26 @@ export default function App() {
 
   const handleSignOut = async () => {
     if (!auth) return;
+    const prevUid = currentUser?.uid;
     await firebaseSignOut(auth);
-    try {
-      localStorage.removeItem(ACTIVE_COMPANY_KEY);
-    } catch {
-      // ignore
+    if (prevUid) {
+      try {
+        localStorage.removeItem(activeCompanyKeyFor(prevUid));
+      } catch {
+        // ignore
+      }
     }
   };
 
   const handleSelectCompany = (id: string) => {
     setActiveCompanyId(id);
     setShowOnboarding(false);
-    try {
-      localStorage.setItem(ACTIVE_COMPANY_KEY, id);
-    } catch {
-      // ignore
+    if (currentUser) {
+      try {
+        localStorage.setItem(activeCompanyKeyFor(currentUser.uid), id);
+      } catch {
+        // ignore
+      }
     }
   };
 
@@ -324,14 +352,14 @@ export default function App() {
         onGoogleSignIn={handleGoogleSignIn}
       />
     );
-  } else if (loadingCompanies && companies.length === 0) {
+  } else if (!hasLoadedCompaniesOnce || (loadingCompanies && companies.length === 0)) {
     content = (
       <div className="aurora-canvas flex min-h-screen flex-col items-center justify-center gap-3">
         <Loader2
           className="h-9 w-9 animate-spin"
           style={{ color: "var(--primary)" }}
         />
-        <p className="text-sm font-bold">جاري تحميل الشركات...</p>
+        <p className="text-sm font-bold">جاري التحقق من شركتك...</p>
       </div>
     );
   } else if (showOnboarding || !activeCompany) {
@@ -441,6 +469,7 @@ function WorkspaceShell({
   });
 
   const [showSwitcher, setShowSwitcher] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [showCompanySettings, setShowCompanySettings] = useState(false);
   const [showTeam, setShowTeam] = useState(false);
   const [showDebts, setShowDebts] = useState(false);
@@ -537,18 +566,6 @@ function WorkspaceShell({
                   <ShieldCheck className="h-5 w-5" />
                 </button>
               )}
-              <button
-                type="button"
-                onClick={onToggleTheme}
-                aria-label="تبديل المظهر"
-                className="tap-target flex items-center justify-center rounded-full text-white hover:bg-white/15 cursor-pointer"
-              >
-                {theme === "dark" ? (
-                  <Sun className="h-5 w-5 text-[#BFEFFA]" />
-                ) : (
-                  <Moon className="h-5 w-5" />
-                )}
-              </button>
               {!isNewSale && (
                 <button
                   type="button"
@@ -559,6 +576,15 @@ function WorkspaceShell({
                   <Users className="h-5 w-5" />
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => setShowSettings(true)}
+                aria-label="الإعدادات"
+                title="الإعدادات"
+                className="tap-target flex items-center justify-center rounded-full text-white hover:bg-white/15 cursor-pointer"
+              >
+                <Settings className="h-5 w-5" />
+              </button>
             </div>
           </div>
           <div className="a2-gold-line" />
@@ -640,6 +666,9 @@ function WorkspaceShell({
               exchangeRate={ws.exchangeRate}
               egpExchangeRate={ws.egpExchangeRate}
               baseCurrency={ws.baseCurrency}
+              expiryAlertDays={ws.expiryAlertDays}
+              expiredCount={ws.expiredProductsCount}
+              expiringSoonCount={ws.expiringSoonProductsCount}
               products={ws.products}
               invoices={ws.invoices}
               customerRecords={ws.customerRecords}
@@ -656,9 +685,6 @@ function WorkspaceShell({
               onViewArchivedInvoices={() =>
                 ws.openInvoicesWithFilter(InvoiceFilters.ARCHIVE)
               }
-              onUpdateRate={ws.updateExchangeRate}
-              onUpdateEgpRate={ws.updateEgpExchangeRate}
-              onUpdateBaseCurrency={ws.updateBaseCurrency}
               onAddCustomer={(n, p) => ws.addCustomer(n, p, false)}
               onUpdateCustomerPhone={ws.updateCustomerPhone}
               onStartNewSale={() => ws.openNewSale(InvoiceTypes.FINAL)}
@@ -669,6 +695,12 @@ function WorkspaceShell({
               }
               onViewLowStock={() => ws.openInventoryWithFilter("منخفض")}
               onViewOutStock={() => ws.openInventoryWithFilter("منتهي")}
+              onViewExpiringProducts={() =>
+                ws.openInventoryWithFilter("قريب الانتهاء")
+              }
+              onViewExpiredProducts={() =>
+                ws.openInventoryWithFilter("منتهي الصلاحية")
+              }
               onViewAllInventory={() => ws.openInventoryWithFilter("الكل")}
             />
           ) : ws.selectedTab === "NEW_SALE" ? (
@@ -708,6 +740,7 @@ function WorkspaceShell({
               exchangeRate={ws.exchangeRate}
               egpExchangeRate={ws.egpExchangeRate}
               baseCurrency={ws.baseCurrency}
+              expiryAlertDays={ws.expiryAlertDays}
               statusFilter={ws.inventoryStatusFilter}
               onStatusFilterChange={ws.setInventoryStatusFilter}
               onSaveProduct={ws.saveProduct}
@@ -792,6 +825,37 @@ function WorkspaceShell({
             })}
           </div>
         </nav>
+      )}
+
+      {showSettings && (
+        <SettingsModal
+          companyName={ws.companyName}
+          userEmail={user.email ?? ""}
+          userDisplayName={
+            user.displayName || user.email?.split("@")[0] || "أدمن"
+          }
+          isOwner={ws.isFounder}
+          inviteCode={ws.inviteCode}
+          companies={companies}
+          activeCompanyId={activeCompany.companyId}
+          canCreateNewCompany={canCreateNewCompany}
+          baseCurrency={ws.baseCurrency}
+          exchangeRate={ws.exchangeRate}
+          egpExchangeRate={ws.egpExchangeRate}
+          expiryAlertDays={ws.expiryAlertDays}
+          theme={theme}
+          onUpdateBaseCurrency={ws.updateBaseCurrency}
+          onUpdateUsdRate={ws.updateExchangeRate}
+          onUpdateEgpRate={ws.updateEgpExchangeRate}
+          onUpdateExpiryAlertDays={ws.updateExpiryAlertDays}
+          onToggleTheme={onToggleTheme}
+          onOpenCompanySettings={() => setShowCompanySettings(true)}
+          onOpenTeam={() => setShowTeam(true)}
+          onSelectCompany={onSelectCompany}
+          onAddOrJoinCompany={onAddOrJoinCompany}
+          onSignOut={onSignOut}
+          onClose={() => setShowSettings(false)}
+        />
       )}
 
       {showSwitcher && (
