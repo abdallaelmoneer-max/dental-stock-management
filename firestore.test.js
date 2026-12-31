@@ -921,3 +921,82 @@ test("Multi-currency (USD/EGP), expiryAlertDays, product expiryDate & multi-curr
   );
 });
 
+test("Founder-only company deletion & team member visibility preserve zero-trust privacy", async () => {
+  await seedCompanyAndFounder();
+  await joinAsAdmin(ADMIN2_UID, "Admin 2", INVITE_CODE);
+
+  const now = ts(-3000);
+  const admin1Db = testEnv.authenticatedContext(ADMIN1_UID).firestore();
+  const admin2Db = testEnv.authenticatedContext(ADMIN2_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(OTHER_COMPANY_ADMIN).firestore();
+  const unverifiedFounderDb = testEnv.authenticatedContext("spoof_uid", {
+    email: "abdallamoneer31@gmail.com",
+    email_verified: false,
+  }).firestore();
+  const founderDb = testEnv.authenticatedContext("founder_uid_001", {
+    email: "abdallamoneer31@gmail.com",
+    email_verified: true,
+  }).firestore();
+
+  // Seed license_registry record for COMPANY_ID
+  await assertSucceeds(
+    admin1Db.collection("license_registry").doc(COMPANY_ID).set({
+      companyId: COMPANY_ID,
+      companyName: "A2 Khartoum",
+      ownerUid: ADMIN1_UID,
+      ownerEmail: "admin1@a2.com",
+      ownerName: "Admin 1",
+      status: "TRIAL",
+      planType: "TRIAL",
+      trialEndsAt: new Date(Date.now() + 14 * 86400000),
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Regular owners/admins/unverified spoofers CANNOT delete company or license records
+  await assertFails(admin1Db.collection("companies").doc(COMPANY_ID).delete());
+  await assertFails(admin1Db.collection("license_registry").doc(COMPANY_ID).delete());
+  await assertFails(admin1Db.collection("invite_codes").doc(INVITE_CODE).delete());
+  await assertFails(
+    admin1Db.collection("companies").doc(COMPANY_ID).collection("members").doc(ADMIN2_UID).delete()
+  );
+  await assertFails(
+    admin1Db.collection("user_memberships").doc(ADMIN1_UID).collection("companies").doc(COMPANY_ID).delete()
+  );
+  await assertFails(admin1Db.collection("owner_accounts").doc(ADMIN1_UID).delete());
+  await assertFails(admin2Db.collection("companies").doc(COMPANY_ID).delete());
+  await assertFails(otherDb.collection("companies").doc(COMPANY_ID).collection("members").get());
+  await assertFails(unverifiedFounderDb.collection("companies").doc(COMPANY_ID).collection("members").get());
+  await assertFails(unverifiedFounderDb.collection("companies").doc(COMPANY_ID).delete());
+  await assertFails(unverifiedFounderDb.collection("license_registry").doc(COMPANY_ID).delete());
+
+  // Verified founder CAN list/get team members to view exact team numbers & member roster
+  const membersSnap = await assertSucceeds(
+    founderDb.collection("companies").doc(COMPANY_ID).collection("members").get()
+  );
+  if (membersSnap.size !== 2) {
+    throw new Error(`Expected 2 members visible to founder, got ${membersSnap.size}`);
+  }
+  await assertSucceeds(
+    founderDb.collection("companies").doc(COMPANY_ID).collection("members").doc(ADMIN1_UID).get()
+  );
+
+  // Zero-trust privacy STILL blocks founder from reading private company business data
+  await assertFails(founderDb.collection("companies").doc(COMPANY_ID).collection("products").get());
+  await assertFails(founderDb.collection("companies").doc(COMPANY_ID).collection("product_costs").get());
+  await assertFails(founderDb.collection("companies").doc(COMPANY_ID).collection("invoices").get());
+  await assertFails(founderDb.collection("companies").doc(COMPANY_ID).collection("customers").get());
+
+  // Verified founder CAN delete the company and all associated membership/invite/license records atomically
+  const batch = founderDb.batch();
+  batch.delete(founderDb.collection("companies").doc(COMPANY_ID).collection("members").doc(ADMIN1_UID));
+  batch.delete(founderDb.collection("companies").doc(COMPANY_ID).collection("members").doc(ADMIN2_UID));
+  batch.delete(founderDb.collection("user_memberships").doc(ADMIN1_UID).collection("companies").doc(COMPANY_ID));
+  batch.delete(founderDb.collection("user_memberships").doc(ADMIN2_UID).collection("companies").doc(COMPANY_ID));
+  batch.delete(founderDb.collection("invite_codes").doc(INVITE_CODE));
+  batch.delete(founderDb.collection("companies").doc(COMPANY_ID));
+  batch.delete(founderDb.collection("license_registry").doc(COMPANY_ID));
+  batch.delete(founderDb.collection("owner_accounts").doc(ADMIN1_UID));
+  await assertSucceeds(batch.commit());
+});

@@ -639,6 +639,127 @@ export async function setLicenseLocked(
   });
 }
 
+function sortFounderMembers(list: CompanyMember[]): CompanyMember[] {
+  return [...list].sort((a, b) => {
+    const rank = (m: CompanyMember) => {
+      if (m.role === CompanyRole.CEO) return 0;
+      if (m.isActive) return 1;
+      return 2;
+    };
+    const rDiff = rank(a) - rank(b);
+    if (rDiff !== 0) return rDiff;
+    return (a.displayName || a.email || a.uid).localeCompare(
+      b.displayName || b.email || b.uid
+    );
+  });
+}
+
+export async function fetchCompanyMembersForFounder(
+  companyId: string
+): Promise<CompanyMember[]> {
+  if (!companyId) return [];
+  const snap = await getDocs(membersCol(companyId));
+  const list: CompanyMember[] = snap.docs.map((d) => {
+    const data = d.data() as Record<string, unknown>;
+    return {
+      uid: String(data.uid || d.id),
+      displayName: String(data.displayName || ""),
+      email: String(data.email || ""),
+      role: String(data.role || CompanyRole.ADMIN),
+      isActive: data.isActive !== false,
+      inviteCode: String(data.inviteCode || ""),
+    };
+  });
+  return sortFounderMembers(list);
+}
+
+export async function fetchAllCompanyTeamsForFounder(
+  companyIds: string[]
+): Promise<Record<string, CompanyMember[]>> {
+  const uniqueIds = Array.from(new Set(companyIds.filter(Boolean)));
+  const entries = await Promise.all(
+    uniqueIds.map(async (cid) => {
+      try {
+        const members = await fetchCompanyMembersForFounder(cid);
+        return [cid, members] as const;
+      } catch {
+        return [cid, [] as CompanyMember[]] as const;
+      }
+    })
+  );
+  const result: Record<string, CompanyMember[]> = {};
+  for (const [cid, members] of entries) {
+    result[cid] = members;
+  }
+  return result;
+}
+
+export async function deleteCompanyAsFounder(
+  companyId: string,
+  ownerUid: string
+): Promise<void> {
+  if (!companyId) throw new Error("معرّف الشركة غير صالح");
+  const firestore = requireDb();
+
+  const membersSnap = await getDocs(membersCol(companyId));
+  const memberUids = new Set<string>();
+  const inviteCodes = new Set<string>();
+
+  membersSnap.docs.forEach((d) => {
+    const data = d.data() as Record<string, unknown>;
+    const uid = String(data.uid || d.id).trim();
+    if (uid) memberUids.add(uid);
+    const code = String(data.inviteCode || "").trim().toUpperCase();
+    if (/^[A-Z0-9]{6}$/.test(code)) inviteCodes.add(code);
+  });
+
+  if (ownerUid) {
+    memberUids.add(ownerUid);
+  }
+
+  let shouldDeleteOwnerAccount = false;
+  if (ownerUid) {
+    try {
+      const ownerSnap = await getDoc(ownerAccountDocRef(ownerUid));
+      if (
+        ownerSnap.exists() &&
+        String(ownerSnap.data().primaryCompanyId || "") === companyId
+      ) {
+        shouldDeleteOwnerAccount = true;
+      }
+    } catch {
+      shouldDeleteOwnerAccount = false;
+    }
+  }
+
+  const refsToDelete = [
+    ...Array.from(memberUids).map((uid) =>
+      doc(firestore, "companies", companyId, "members", uid)
+    ),
+    ...Array.from(memberUids).map((uid) =>
+      doc(firestore, "user_memberships", uid, "companies", companyId)
+    ),
+    ...Array.from(inviteCodes).map((code) =>
+      doc(firestore, "invite_codes", code)
+    ),
+    companyDocRef(companyId),
+    licenseDocRef(companyId),
+    ...(shouldDeleteOwnerAccount && ownerUid
+      ? [ownerAccountDocRef(ownerUid)]
+      : []),
+  ];
+
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < refsToDelete.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(firestore);
+    const chunk = refsToDelete.slice(i, i + CHUNK_SIZE);
+    for (const ref of chunk) {
+      batch.delete(ref);
+    }
+    await batch.commit();
+  }
+}
+
 export function observePlatformSalesConfig(
   onData: (config: PlatformSalesConfig) => void
 ): Unsubscribe {

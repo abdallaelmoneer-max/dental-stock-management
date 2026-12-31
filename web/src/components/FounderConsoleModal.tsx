@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   Loader2,
@@ -9,14 +12,18 @@ import {
   RefreshCw,
   Settings,
   ShieldCheck,
+  Trash2,
   Unlock,
+  Users,
 } from "lucide-react";
 import { openWhatsApp, salesTemplates } from "../lib/shareInvoice";
 import {
+  CompanyRole,
   fmtNum,
   LicensePlans,
   LicenseStatus,
   remainingTrialDays,
+  type CompanyMember,
   type LicenseRecord,
   type PlatformSalesConfig,
 } from "../types/models";
@@ -25,18 +32,25 @@ import { ModalShell } from "./BrandUI";
 export function FounderConsoleModal({
   licenses,
   salesConfig,
+  companyTeams = {},
+  isLoadingTeams = false,
+  deletingCompanyId = null,
   isLoading = false,
   errorMessage = null,
   onRefresh,
   onActivateLifetime,
   onExtendTrial,
   onSetLocked,
+  onDeleteCompany,
   onSaveSalesConfig,
   onToast,
   onClose,
 }: {
   licenses: LicenseRecord[];
   salesConfig: PlatformSalesConfig;
+  companyTeams?: Record<string, CompanyMember[]>;
+  isLoadingTeams?: boolean;
+  deletingCompanyId?: string | null;
   isLoading?: boolean;
   errorMessage?: string | null;
   onRefresh?: () => void;
@@ -49,6 +63,7 @@ export function FounderConsoleModal({
   }) => Promise<void>;
   onExtendTrial: (companyId: string, days?: number) => Promise<void>;
   onSetLocked: (companyId: string, locked: boolean) => Promise<void>;
+  onDeleteCompany?: (lic: LicenseRecord) => Promise<void>;
   onSaveSalesConfig: (cfg: PlatformSalesConfig) => Promise<void>;
   onToast: (msg: string, tone?: "info" | "success" | "error") => void;
   onClose: () => void;
@@ -62,6 +77,8 @@ export function FounderConsoleModal({
   const [activateTarget, setActivateTarget] = useState<LicenseRecord | null>(
     null
   );
+  const [deleteTarget, setDeleteTarget] = useState<LicenseRecord | null>(null);
+  const [expandedTeams, setExpandedTeams] = useState<Record<string, boolean>>({});
   const [planType, setPlanType] = useState<string>(
     LicensePlans.STANDARD_LIFETIME
   );
@@ -89,8 +106,18 @@ export function FounderConsoleModal({
         (l.status === LicenseStatus.TRIAL && Date.now() > l.trialEndsAtMs)
     );
     const revenueSdg = active.reduce((s, l) => s + l.amountPaidSdg, 0);
-    return { active: active.length, trial: trial.length, expired: expired.length, revenueSdg };
-  }, [licenses]);
+    const totalTeamMembers = licenses.reduce(
+      (sum, l) => sum + (companyTeams[l.companyId]?.length ?? 0),
+      0
+    );
+    return {
+      active: active.length,
+      trial: trial.length,
+      expired: expired.length,
+      revenueSdg,
+      totalTeamMembers,
+    };
+  }, [licenses, companyTeams]);
 
   const filtered = useMemo(() => {
     return licenses.filter((l) => {
@@ -159,10 +186,15 @@ export function FounderConsoleModal({
         {tab === "COMPANIES" && (
           <>
             {/* KPIs */}
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
               <StatBox label="مفعّل مدى الحياة" value={String(stats.active)} tone="in" />
               <StatBox label="تجريبي نشط" value={String(stats.trial)} tone="default" />
               <StatBox label="منتهي / مقفل" value={String(stats.expired)} tone="out" />
+              <StatBox
+                label="أعضاء الفرق"
+                value={isLoadingTeams && stats.totalTeamMembers === 0 ? "..." : String(stats.totalTeamMembers)}
+                tone="default"
+              />
               <StatBox label="إيراد بنكك (ج.س)" value={fmtNum(stats.revenueSdg)} tone="gold" />
             </div>
 
@@ -259,7 +291,7 @@ export function FounderConsoleModal({
                     : "لا توجد شركات في هذا التصنيف حالياً."}
                 </p>
                 <p className="text-xs">
-                  بيانات الشركات محمية ولا يمكن حذفها. اضغط تحديث للتحقق من أحدث البيانات على الخادم.
+                  اضغط تحديث للتحقق من أحدث الشركات المسجلة على الخادم.
                 </p>
                 {onRefresh && (
                   <button
@@ -282,6 +314,21 @@ export function FounderConsoleModal({
                   const daysLeft = remainingTrialDays(lic);
                   const expired =
                     lic.status === LicenseStatus.TRIAL && daysLeft <= 0;
+                  const members = companyTeams[lic.companyId];
+                  const memberCount = members?.length ?? 0;
+                  const activeCount = members?.filter((m) => m.isActive).length ?? 0;
+                  const isTeamExpanded = Boolean(expandedTeams[lic.companyId]);
+                  const isDeleting = deletingCompanyId === lic.companyId;
+                  const teamCountLabel =
+                    memberCount === 0
+                      ? isLoadingTeams
+                        ? "جاري حساب الفريق..."
+                        : "لا يوجد أعضاء"
+                      : memberCount === 1
+                        ? "عضو واحد"
+                        : memberCount === 2
+                          ? "عضوان"
+                          : `${memberCount} أعضاء`;
                   return (
                     <div
                       key={lic.companyId}
@@ -323,6 +370,97 @@ export function FounderConsoleModal({
                         </span>
                       </div>
 
+                      {/* Tappable team count chip */}
+                      <div className="flex flex-col gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedTeams((prev) => ({
+                              ...prev,
+                              [lic.companyId]: !prev[lic.companyId],
+                            }))
+                          }
+                          className="flex w-fit min-h-[34px] items-center gap-1.5 rounded-full border px-3 text-xs font-bold cursor-pointer"
+                          style={{
+                            background: "var(--bg-card)",
+                            borderColor: isTeamExpanded
+                              ? "var(--primary)"
+                              : "var(--border-subtle)",
+                            color: "var(--text-primary)",
+                          }}
+                        >
+                          <Users className="h-3.5 w-3.5" style={{ color: "var(--primary)" }} />
+                          <span>
+                            الفريق: {teamCountLabel}
+                            {memberCount > 0 ? ` (${activeCount} نشط)` : ""}
+                          </span>
+                          {isTeamExpanded ? (
+                            <ChevronUp className="h-3.5 w-3.5 opacity-75" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5 opacity-75" />
+                          )}
+                        </button>
+
+                        {isTeamExpanded && (
+                          <div
+                            className="flex flex-col gap-1.5 rounded-xl border p-2.5"
+                            style={{
+                              background: "var(--bg-card)",
+                              borderColor: "var(--border-subtle)",
+                            }}
+                          >
+                            {!members || members.length === 0 ? (
+                              <p
+                                className="text-[11px] font-semibold"
+                                style={{ color: "var(--text-secondary)" }}
+                              >
+                                {isLoadingTeams
+                                  ? "جاري تحميل أعضاء الفريق..."
+                                  : "لا توجد بيانات أعضاء لهذا الحساب."}
+                              </p>
+                            ) : (
+                              members.map((m) => (
+                                <div
+                                  key={m.uid}
+                                  className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5"
+                                  style={{ background: "var(--bg-surface-low)" }}
+                                >
+                                  <div className="min-w-0">
+                                    <p className="truncate text-xs font-extrabold">
+                                      {m.displayName || m.email || m.uid}
+                                    </p>
+                                    {m.email && (
+                                      <p
+                                        className="font-latin truncate text-[10px]"
+                                        style={{ color: "var(--text-secondary)" }}
+                                      >
+                                        {m.email}
+                                      </p>
+                                    )}
+                                  </div>
+                                  <span
+                                    className="shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold"
+                                    style={
+                                      !m.isActive
+                                        ? { background: "var(--out-bg)", color: "var(--out-fg)" }
+                                        : m.role === CompanyRole.CEO
+                                          ? { background: "var(--proforma-bg)", color: "var(--proforma-fg)" }
+                                          : { background: "var(--in-bg)", color: "var(--in-fg)" }
+                                    }
+                                  >
+                                    {!m.isActive
+                                      ? "موقوف"
+                                      : m.role === CompanyRole.CEO
+                                        ? "مالك"
+                                        : "أدمن"}
+                                  </span>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        )}
+                      </div>
+
                       {lic.bankakRef && (
                         <p className="text-xs font-semibold" style={{ color: "var(--in-fg)" }}>
                           مرجع بنكك: {lic.bankakRef}
@@ -330,7 +468,7 @@ export function FounderConsoleModal({
                         </p>
                       )}
 
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() => {
@@ -389,10 +527,87 @@ export function FounderConsoleModal({
                             </>
                           )}
                         </button>
+                        {onDeleteCompany && (
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => setDeleteTarget(lic)}
+                            className="ms-auto flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-extrabold cursor-pointer disabled:opacity-60"
+                            style={{
+                              background: "var(--out-bg)",
+                              borderColor: "var(--out-fg)",
+                              color: "var(--out-fg)",
+                            }}
+                          >
+                            {isDeleting ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3.5 w-3.5" />
+                            )}
+                            <span>حذف</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
                 })}
+              </div>
+            )}
+
+            {/* Delete Confirmation Inline */}
+            {deleteTarget && onDeleteCompany && (
+              <div
+                className="flex flex-col gap-3 rounded-2xl border p-4"
+                style={{
+                  background: "var(--out-bg)",
+                  borderColor: "var(--out-fg)",
+                  color: "var(--out-fg)",
+                }}
+              >
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+                  <div className="flex flex-col gap-1">
+                    <p className="text-sm font-extrabold">
+                      تأكيد حذف الشركة نهائياً: {deleteTarget.companyName}
+                    </p>
+                    <p className="text-xs font-semibold leading-relaxed opacity-90">
+                      سيتم حذف سجل الشركة ({deleteTarget.ownerEmail || deleteTarget.ownerName}) والترخيص وكود الدعوة وفصل جميع أعضاء الفريق (
+                      {companyTeams[deleteTarget.companyId]?.length ?? 0} عضو) عن الشركة فوراً. هذا الإجراء لا يمكن التراجع عنه.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={deletingCompanyId === deleteTarget.companyId}
+                    onClick={() => setDeleteTarget(null)}
+                    className="min-h-[42px] flex-1 rounded-full border text-xs font-bold cursor-pointer disabled:opacity-60"
+                    style={{
+                      background: "var(--bg-card)",
+                      borderColor: "var(--border-subtle)",
+                      color: "var(--text-primary)",
+                    }}
+                  >
+                    إلغاء
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingCompanyId === deleteTarget.companyId}
+                    onClick={async () => {
+                      const target = deleteTarget;
+                      await onDeleteCompany(target);
+                      setDeleteTarget(null);
+                    }}
+                    className="flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-full bg-[#B3261E] text-xs font-extrabold text-white cursor-pointer disabled:opacity-60"
+                  >
+                    {deletingCompanyId === deleteTarget.companyId ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-4 w-4" />
+                    )}
+                    <span>حذف نهائي</span>
+                  </button>
+                </div>
               </div>
             )}
 

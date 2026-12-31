@@ -93,7 +93,10 @@ data class CloudWorkspaceState(
     val platformSalesConfig: PlatformSalesConfig = PlatformSalesConfig(),
     val allLicenses: List<LicenseRecord> = emptyList(),
     val isLoadingAllLicenses: Boolean = false,
-    val allLicensesError: String? = null
+    val allLicensesError: String? = null,
+    val companyTeams: Map<String, List<CompanyMember>> = emptyMap(),
+    val isLoadingCompanyTeams: Boolean = false,
+    val deletingCompanyId: String? = null
 ) {
     val isCeo: Boolean get() = true
     val isFounder: Boolean get() = founderUid.isNotBlank() && currentUserUid == founderUid
@@ -344,6 +347,7 @@ class CloudWorkspaceViewModel(
                                 allLicensesError = null
                             )
                         }
+                        loadAllCompanyTeams(list.map { it.companyId })
                     }.onFailure { err ->
                         _uiState.update {
                             it.copy(
@@ -1150,6 +1154,7 @@ class CloudWorkspaceViewModel(
                             allLicensesError = null
                         )
                     }
+                    loadAllCompanyTeams(list.map { it.companyId })
                 }
                 .onFailure { err ->
                     _uiState.update {
@@ -1158,6 +1163,43 @@ class CloudWorkspaceViewModel(
                             allLicensesError = friendlyCloudErrorAr(err)
                         )
                     }
+                }
+        }
+    }
+
+    private fun loadAllCompanyTeams(companyIds: List<String>) {
+        if (!isPlatformFounder) return
+        if (companyIds.isEmpty()) {
+            _uiState.update { it.copy(companyTeams = emptyMap(), isLoadingCompanyTeams = false) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingCompanyTeams = true) }
+            val teams = cloudRepo.fetchAllCompanyTeamsForFounder(companyIds)
+            _uiState.update { it.copy(companyTeams = teams, isLoadingCompanyTeams = false) }
+        }
+    }
+
+    fun founderDeleteCompany(record: LicenseRecord, onComplete: (Boolean) -> Unit = {}) {
+        if (!isPlatformFounder) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(deletingCompanyId = record.companyId) }
+            cloudRepo.deleteCompanyAsFounder(record.companyId, record.ownerUid)
+                .onSuccess {
+                    _uiState.update { state ->
+                        state.copy(
+                            allLicenses = state.allLicenses.filterNot { it.companyId == record.companyId },
+                            companyTeams = state.companyTeams - record.companyId,
+                            deletingCompanyId = null
+                        )
+                    }
+                    _messages.tryEmit("تم حذف شركة ${record.companyName} نهائياً")
+                    onComplete(true)
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(deletingCompanyId = null) }
+                    _messages.tryEmit(friendlyCloudErrorAr(err))
+                    onComplete(false)
                 }
         }
     }

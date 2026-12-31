@@ -5,11 +5,13 @@ import {
   addCustomerPayment as repoAddCustomerPayment,
   convertProformaToFinal as repoConvertProforma,
   createInvoice as repoCreateInvoice,
+  deleteCompanyAsFounder as repoDeleteCompanyAsFounder,
   deleteCustomerPayment as repoDeleteCustomerPayment,
   deleteProduct as repoDeleteProduct,
   ensureLicenseExistsForCompany,
   ensureOwnerAccountRecord,
   extendLicenseTrial as repoExtendTrial,
+  fetchAllCompanyTeamsForFounder,
   fetchAllLicensesFromServer,
   getInviteCodeActive,
   observeAllLicenses,
@@ -142,6 +144,9 @@ export function useWorkspace({
   const [allLicenses, setAllLicenses] = useState<LicenseRecord[]>([]);
   const [isLoadingAllLicenses, setIsLoadingAllLicenses] = useState(false);
   const [allLicensesError, setAllLicensesError] = useState<string | null>(null);
+  const [companyTeams, setCompanyTeams] = useState<Record<string, CompanyMember[]>>({});
+  const [isLoadingCompanyTeams, setIsLoadingCompanyTeams] = useState(false);
+  const [deletingCompanyId, setDeletingCompanyId] = useState<string | null>(null);
   const [platformSalesConfig, setPlatformSalesConfig] =
     useState<PlatformSalesConfig>({
       founderEmail: FOUNDER_EMAIL,
@@ -297,6 +302,24 @@ export function useWorkspace({
     currentUserName,
   ]);
 
+  const loadAllCompanyTeams = useCallback(
+    async (companyIds: string[]) => {
+      if (!isPlatformFounder) return;
+      if (companyIds.length === 0) {
+        setCompanyTeams({});
+        return;
+      }
+      setIsLoadingCompanyTeams(true);
+      try {
+        const map = await fetchAllCompanyTeamsForFounder(companyIds);
+        setCompanyTeams(map);
+      } finally {
+        setIsLoadingCompanyTeams(false);
+      }
+    },
+    [isPlatformFounder]
+  );
+
   // Dedicated founder-only license registry listener (never torn down by company metadata changes)
   useEffect(() => {
     if (!isPlatformFounder) return;
@@ -307,6 +330,7 @@ export function useWorkspace({
         setAllLicenses(list);
         setIsLoadingAllLicenses(false);
         setAllLicensesError(null);
+        void loadAllCompanyTeams(list.map((l) => l.companyId));
       },
       (err) => {
         setIsLoadingAllLicenses(false);
@@ -314,7 +338,7 @@ export function useWorkspace({
       }
     );
     return () => unsub();
-  }, [isPlatformFounder]);
+  }, [isPlatformFounder, loadAllCompanyTeams]);
 
   const refreshAllLicenses = useCallback(async () => {
     if (!isPlatformFounder) return;
@@ -323,12 +347,13 @@ export function useWorkspace({
     try {
       const list = await fetchAllLicensesFromServer();
       setAllLicenses(list);
+      await loadAllCompanyTeams(list.map((l) => l.companyId));
     } catch (err) {
       setAllLicensesError(friendlyCloudErrorAr(err));
     } finally {
       setIsLoadingAllLicenses(false);
     }
-  }, [isPlatformFounder]);
+  }, [isPlatformFounder, loadAllCompanyTeams]);
 
   const customers = useMemo(
     () => customerRecords.map((c) => c.name),
@@ -1204,6 +1229,28 @@ export function useWorkspace({
     }
   };
 
+  const deleteCompany = async (lic: LicenseRecord) => {
+    if (!isPlatformFounder) {
+      onToast("عفواً، حذف الشركات متاح لحساب المؤسس فقط", "error");
+      return;
+    }
+    setDeletingCompanyId(lic.companyId);
+    try {
+      await repoDeleteCompanyAsFounder(lic.companyId, lic.ownerUid);
+      setAllLicenses((prev) => prev.filter((l) => l.companyId !== lic.companyId));
+      setCompanyTeams((prev) => {
+        const next = { ...prev };
+        delete next[lic.companyId];
+        return next;
+      });
+      onToast(`تم حذف الشركة "${lic.companyName}" نهائياً`, "success");
+    } catch (e) {
+      onToast(friendlyCloudErrorAr(e), "error");
+    } finally {
+      setDeletingCompanyId(null);
+    }
+  };
+
   const saveSalesConfig = async (cfg: PlatformSalesConfig) => {
     try {
       await repoSaveSalesConfig(cfg);
@@ -1244,7 +1291,11 @@ export function useWorkspace({
     allLicenses,
     isLoadingAllLicenses,
     allLicensesError,
+    companyTeams,
+    isLoadingCompanyTeams,
+    deletingCompanyId,
     refreshAllLicenses,
+    deleteCompany,
     platformSalesConfig,
     products,
     customers,

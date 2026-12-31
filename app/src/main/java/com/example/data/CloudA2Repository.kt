@@ -12,6 +12,9 @@ import com.google.firebase.firestore.PersistentCacheSettings
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -542,6 +545,91 @@ class CloudA2Repository(private val context: Context) {
     }.onFailure {
         if (it is CancellationException) throw it
         handleFirestoreError(it, OperationType.UPDATE, "license_registry/$companyId")
+    }
+
+    suspend fun fetchCompanyMembersForFounder(companyId: String): Result<List<CompanyMember>> = runCatching {
+        val snap = membersCol(companyId).get().await()
+        snap.documents.mapNotNull { doc ->
+            doc.toObject(CompanyMember::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?.copy(docId = doc.id)
+        }.sortedWith(
+            compareByDescending<CompanyMember> { it.isCeo }
+                .thenByDescending { it.isActive }
+                .thenBy { it.displayName.lowercase() }
+        )
+    }.onFailure {
+        if (it is CancellationException) throw it
+        handleFirestoreError(it, OperationType.LIST, "companies/$companyId/members")
+    }
+
+    suspend fun fetchAllCompanyTeamsForFounder(companyIds: List<String>): Map<String, List<CompanyMember>> =
+        coroutineScope {
+            companyIds.distinct().map { id ->
+                async {
+                    val result = fetchCompanyMembersForFounder(id)
+                    id to (result.getOrNull() ?: emptyList())
+                }
+            }.awaitAll().toMap()
+        }
+
+    suspend fun deleteCompanyAsFounder(
+        companyId: String,
+        ownerUid: String
+    ): Result<Unit> = runCatching {
+        // 1. Collect all member UIDs & active invite codes before deleting
+        val membersSnap = runCatching { membersCol(companyId).get().await() }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
+        val memberUids = linkedSetOf<String>()
+        val inviteCodes = linkedSetOf<String>()
+        membersSnap?.documents.orEmpty().forEach { doc ->
+            val uid = doc.id.ifBlank { doc.getString("uid").orEmpty() }.trim()
+            if (uid.isNotEmpty()) memberUids.add(uid)
+            val code = doc.getString("inviteCode").orEmpty().trim().uppercase()
+            if (code.matches(Regex("^[A-Z0-9]{6}$"))) inviteCodes.add(code)
+        }
+        val cleanOwnerUid = ownerUid.trim()
+        if (cleanOwnerUid.isNotEmpty()) {
+            memberUids.add(cleanOwnerUid)
+        }
+
+        // 2. Check owner_accounts so deleting a secondary branch never removes primary owner lock
+        var shouldDeleteOwnerAccount = false
+        if (cleanOwnerUid.isNotEmpty()) {
+            val ownerSnap = runCatching { ownerAccountDoc(cleanOwnerUid).get().await() }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+            val primaryCompanyId = ownerSnap?.getString("primaryCompanyId").orEmpty()
+            if (ownerSnap != null && ownerSnap.exists() && primaryCompanyId == companyId) {
+                shouldDeleteOwnerAccount = true
+            }
+        }
+
+        // 3. Build delete operations (chunked cleanly below Firestore's 500-write batch limit)
+        val refsToDelete = buildList {
+            memberUids.forEach { uid ->
+                add(membersCol(companyId).document(uid))
+                add(membershipsCol(uid).document(companyId))
+            }
+            inviteCodes.forEach { code ->
+                add(inviteCodesCol().document(code))
+            }
+            add(companyDoc(companyId))
+            add(licenseRegistryCol().document(companyId))
+            if (shouldDeleteOwnerAccount && cleanOwnerUid.isNotEmpty()) {
+                add(ownerAccountDoc(cleanOwnerUid))
+            }
+        }
+
+        refsToDelete.chunked(400).forEach { chunk ->
+            val batch = firestore.batch()
+            chunk.forEach { ref -> batch.delete(ref) }
+            batch.commit().await()
+        }
+        Unit
+    }.onFailure {
+        if (it is CancellationException) throw it
+        handleFirestoreError(it, OperationType.DELETE, "companies/$companyId")
     }
 
     suspend fun ensureLicenseExistsForCompany(

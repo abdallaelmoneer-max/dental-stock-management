@@ -920,6 +920,9 @@ fun A2DentalCloudRootApp(
             if (showFounderConsole && state.isPlatformFounder) {
                 FounderConsoleSheet(
                     licenses = state.allLicenses,
+                    companyTeams = state.companyTeams,
+                    isLoadingTeams = state.isLoadingCompanyTeams,
+                    deletingCompanyId = state.deletingCompanyId,
                     salesConfig = state.platformSalesConfig,
                     isLoading = state.isLoadingAllLicenses,
                     errorMessage = state.allLicensesError,
@@ -927,6 +930,7 @@ fun A2DentalCloudRootApp(
                     onActivateLifetime = viewModel::founderActivateLifetime,
                     onExtendTrial = viewModel::founderExtendTrial,
                     onSetLocked = viewModel::founderSetLocked,
+                    onDeleteCompany = viewModel::founderDeleteCompany,
                     onSaveSalesConfig = viewModel::founderSaveSalesConfig,
                     onDismiss = { showFounderConsole = false }
                 )

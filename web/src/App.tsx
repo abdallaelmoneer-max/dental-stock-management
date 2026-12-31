@@ -964,12 +964,16 @@ function WorkspaceShell({
         <FounderConsoleModal
           licenses={ws.allLicenses}
           salesConfig={ws.platformSalesConfig}
+          companyTeams={ws.companyTeams}
+          isLoadingTeams={ws.isLoadingCompanyTeams}
+          deletingCompanyId={ws.deletingCompanyId}
           isLoading={ws.isLoadingAllLicenses}
           errorMessage={ws.allLicensesError}
           onRefresh={ws.refreshAllLicenses}
           onActivateLifetime={ws.activateLicense}
           onExtendTrial={ws.extendTrial}
           onSetLocked={ws.setLicenseLock}
+          onDeleteCompany={ws.deleteCompany}
           onSaveSalesConfig={ws.saveSalesConfig}
           onToast={onToast}
           onClose={() => setShowFounderConsole(false)}

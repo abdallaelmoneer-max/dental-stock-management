@@ -24,6 +24,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Refresh
@@ -57,6 +61,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.clickable
+import com.example.data.CompanyMember
 import com.example.data.LicensePlans
 import com.example.data.LicenseRecord
 import com.example.data.LicenseStatus
@@ -73,6 +79,9 @@ import com.example.ui.util.WhatsAppHelper
 @Composable
 fun FounderConsoleSheet(
     licenses: List<LicenseRecord>,
+    companyTeams: Map<String, List<CompanyMember>> = emptyMap(),
+    isLoadingTeams: Boolean = false,
+    deletingCompanyId: String? = null,
     salesConfig: PlatformSalesConfig,
     isLoading: Boolean = false,
     errorMessage: String? = null,
@@ -88,6 +97,7 @@ fun FounderConsoleSheet(
     ) -> Unit,
     onExtendTrial: (LicenseRecord, Long) -> Unit,
     onSetLocked: (LicenseRecord, Boolean) -> Unit,
+    onDeleteCompany: (LicenseRecord, (Boolean) -> Unit) -> Unit = { _, cb -> cb(false) },
     onSaveSalesConfig: (PlatformSalesConfig) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -99,6 +109,8 @@ fun FounderConsoleSheet(
     var statusFilter by remember { mutableStateOf("ALL") } // ALL, TRIAL, EXPIRED, ACTIVE
     var search by remember { mutableStateOf("") }
     var activateTarget by remember { mutableStateOf<LicenseRecord?>(null) }
+    var deleteTarget by remember { mutableStateOf<LicenseRecord?>(null) }
+    var expandedTeamCompanyId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         if (licenses.isEmpty() || errorMessage != null) {
@@ -109,6 +121,9 @@ fun FounderConsoleSheet(
     val activeCount = remember(licenses) { licenses.count { it.isActiveLifetime } }
     val trialCount = remember(licenses) { licenses.count { !it.isActiveLifetime && !it.isExpiredOrLocked() } }
     val expiredCount = remember(licenses) { licenses.count { it.isExpiredOrLocked() } }
+    val totalTeamMembers = remember(licenses, companyTeams) {
+        licenses.sumOf { companyTeams[it.companyId]?.size ?: 0 }
+    }
     val totalRevenueUsd = remember(licenses) { licenses.filter { it.isActiveLifetime }.sumOf { it.amountPaidUsd } }
 
     val filtered = remember(licenses, statusFilter, search) {
@@ -210,6 +225,13 @@ fun FounderConsoleSheet(
                         MiniKpi("مفعّل", "$activeCount", a2.inStockBg, a2.inStockFg, Modifier.weight(1f))
                         MiniKpi("تجربة", "$trialCount", a2.proformaBg, a2.proformaFg, Modifier.weight(1f))
                         MiniKpi("مغلق", "$expiredCount", a2.outOfStockBg, a2.outOfStockFg, Modifier.weight(1f))
+                        MiniKpi(
+                            "أعضاء الفرق",
+                            if (isLoadingTeams && totalTeamMembers == 0) "..." else "$totalTeamMembers",
+                            MaterialTheme.colorScheme.secondaryContainer,
+                            MaterialTheme.colorScheme.onSecondaryContainer,
+                            Modifier.weight(1f)
+                        )
                         MiniKpi("إيراد $", fmtUsd(totalRevenueUsd), MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, Modifier.weight(1.2f))
                     }
 
@@ -293,7 +315,7 @@ fun FounderConsoleSheet(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "بيانات الشركات محمية ولا يمكن حذفها. اضغط تحديث للتحقق من أحدث البيانات على الخادم.",
+                                    text = "اضغط تحديث للتحقق من أحدث البيانات على الخادم.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -372,9 +394,113 @@ fun FounderConsoleSheet(
                                         }
                                     }
 
+                                    // Team count chip (founder-only visibility) — tap to expand roster
+                                    val members = companyTeams[rec.companyId]
+                                    val activeMembersCount = members?.count { it.isActive } ?: 0
+                                    val isTeamExpanded = expandedTeamCompanyId == rec.companyId
+                                    val teamChipLabel = when {
+                                        members == null && isLoadingTeams -> "جاري تحميل عدد الفريق..."
+                                        members == null -> "الفريق: غير متاح"
+                                        members.isEmpty() -> "الفريق: 0 عضو"
+                                        members.size == 1 -> "الفريق: عضو واحد ($activeMembersCount نشط)"
+                                        members.size == 2 -> "الفريق: عضوان ($activeMembersCount نشط)"
+                                        else -> "الفريق: ${members.size} أعضاء ($activeMembersCount نشط)"
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(enabled = !members.isNullOrEmpty()) {
+                                                expandedTeamCompanyId = if (isTeamExpanded) null else rec.companyId
+                                            }
+                                            .testTag("founder_team_chip_${rec.companyId}")
+                                    ) {
+                                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Groups,
+                                                        contentDescription = "عدد أعضاء الفريق",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Text(
+                                                        text = teamChipLabel,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                }
+                                                if (!members.isNullOrEmpty()) {
+                                                    Icon(
+                                                        imageVector = if (isTeamExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                                        contentDescription = if (isTeamExpanded) "إخفاء الفريق" else "عرض الفريق",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+
+                                            if (isTeamExpanded && !members.isNullOrEmpty()) {
+                                                Spacer(Modifier.height(6.dp))
+                                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    members.forEach { m ->
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Text(
+                                                                    text = m.displayName.ifBlank { m.email.ifBlank { "عضو" } },
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = MaterialTheme.colorScheme.onSurface
+                                                                )
+                                                                if (m.email.isNotBlank()) {
+                                                                    Text(
+                                                                        text = m.email,
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                    )
+                                                                }
+                                                            }
+                                                            Surface(
+                                                                shape = CircleShape,
+                                                                color = if (m.isActive) a2.inStockBg else a2.outOfStockBg
+                                                            ) {
+                                                                Text(
+                                                                    text = when {
+                                                                        !m.isActive -> "موقوف"
+                                                                        m.uid == rec.ownerUid || m.isCeo -> "مالك"
+                                                                        else -> "أدمن"
+                                                                    },
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = if (m.isActive) a2.inStockFg else a2.outOfStockFg,
+                                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Button(
                                             onClick = { activateTarget = rec },
@@ -411,6 +537,25 @@ fun FounderConsoleSheet(
                                                 contentDescription = if (rec.isLockedByAdmin) "فتح" else "قفل",
                                                 tint = if (rec.isLockedByAdmin) a2.inStockFg else a2.outOfStockFg
                                             )
+                                        }
+                                        LiveIconButton(
+                                            enabled = deletingCompanyId == null,
+                                            onClick = { deleteTarget = rec },
+                                            modifier = Modifier.testTag("founder_delete_${rec.companyId}")
+                                        ) {
+                                            if (deletingCompanyId == rec.companyId) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(18.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = a2.outOfStockFg
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Default.DeleteOutline,
+                                                    contentDescription = "حذف الشركة",
+                                                    tint = a2.outOfStockFg
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -627,6 +772,68 @@ fun FounderConsoleSheet(
             },
             dismissButton = {
                 TextButton(onClick = { activateTarget = null }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    deleteTarget?.let { rec ->
+        val teamCount = companyTeams[rec.companyId]?.size ?: 0
+        val isDeletingThis = deletingCompanyId == rec.companyId
+        AlertDialog(
+            onDismissRequest = { if (!isDeletingThis) deleteTarget = null },
+            shape = RoundedCornerShape(28.dp),
+            title = {
+                Text(
+                    text = "حذف الشركة نهائياً؟",
+                    fontWeight = FontWeight.ExtraBold,
+                    color = a2.outOfStockFg
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "هل أنت متأكد من حذف «${rec.companyName}» (${rec.ownerEmail})؟",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "سيتم حذف الشركة وسجل الترخيص وكود الدعوة وفك ارتباط $teamCount عضو بها فوراً. هذا الإجراء متاح فقط لحساب الأدمن الرئيسي ولا يمكن التراجع عنه.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isDeletingThis,
+                    onClick = {
+                        onDeleteCompany(rec) { ok ->
+                            if (ok) deleteTarget = null
+                        }
+                    },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = a2.outOfStockFg,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("founder_confirm_delete_button")
+                ) {
+                    if (isDeletingThis) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = Color.White
+                        )
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text("حذف نهائي", fontWeight = FontWeight.ExtraBold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isDeletingThis,
+                    onClick = { deleteTarget = null }
+                ) { Text("إلغاء") }
             }
         )
     }

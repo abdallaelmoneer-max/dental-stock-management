@@ -280,7 +280,7 @@ service cloud.firestore {
         incoming().joinedAt == existing().joinedAt &&
         incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'isActive']);
 
-      allow delete: if false;
+      allow delete: if isPlatformFounder();
     }
 
     // ---------- 2. Non-Enumerable Invite Codes ----------
@@ -306,7 +306,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'isActive', 'updatedAt']);
 
-      allow delete: if false;
+      allow delete: if isPlatformFounder();
     }
 
     // ---------- 3. Companies / Branches ----------
@@ -340,13 +340,13 @@ service cloud.firestore {
           'bankakAccountNumber', 'bankakAccountName', 'updatedAt'
         ]);
 
-      allow delete: if false;
+      allow delete: if isPlatformFounder();
 
       // ---------- 3a. Shared Admin Team Members ----------
       match /members/{memberUid} {
         allow get: if isSignedIn() && isValidId(companyId) && isValidId(memberUid) &&
-          (request.auth.uid == memberUid || isCompanyAdmin(companyId));
-        allow list: if isSignedIn() && isCompanyAdmin(companyId);
+          (request.auth.uid == memberUid || isCompanyAdmin(companyId) || isPlatformFounder());
+        allow list: if isSignedIn() && (isCompanyAdmin(companyId) || isPlatformFounder());
 
         allow create: if isSignedIn() &&
           isValidId(companyId) && isValidId(memberUid) &&
@@ -380,7 +380,7 @@ service cloud.firestore {
           incoming().joinedAt == existing().joinedAt &&
           incoming().diff(existing()).affectedKeys().hasOnly(['isActive', 'displayName', 'updatedAt']);
 
-        allow delete: if false;
+        allow delete: if isPlatformFounder();
       }
 
       // ---------- 3b. Products (Full CRUD for all active Admins) ----------
@@ -587,7 +587,7 @@ service cloud.firestore {
         )
       );
 
-      allow delete: if false;
+      allow delete: if isPlatformFounder();
     }
 
     // ---------- 5. Platform Sales Configuration (Founder WhatsApp number, Bankak note, pricing) ----------
@@ -616,7 +616,7 @@ service cloud.firestore {
         getAfter(/databases/$(database)/documents/companies/$(incoming().primaryCompanyId)).data.ownerUid == request.auth.uid;
 
       allow update: if false;
-      allow delete: if false;
+      allow delete: if isPlatformFounder();
     }
   }
 }
