@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { CalendarClock, Package, Plus, Search, Trash2, X } from "lucide-react";
+import { CalendarClock, Package, Plus, Search, Trash2, Truck, X } from "lucide-react";
 import {
   CurrencyCodes,
   DEFAULT_EGP_RATE,
@@ -20,6 +20,10 @@ import {
   type Product,
 } from "../types/models";
 import { EmptyStateCard, ModalShell, StockStatusPill } from "./BrandUI";
+import {
+  ShippingDistributionModal,
+  type ShippingCostUpdate,
+} from "./ShippingDistributionModal";
 
 export function InventoryView({
   products,
@@ -32,6 +36,7 @@ export function InventoryView({
   onSaveProduct,
   onQuickRestock,
   onDeleteProduct,
+  onApplyShippingCosts,
 }: {
   products: Product[];
   exchangeRate: number;
@@ -56,11 +61,13 @@ export function InventoryView({
   }) => void;
   onQuickRestock: (p: Product, delta: number) => void;
   onDeleteProduct: (p: Product) => void;
+  onApplyShippingCosts?: (updates: ShippingCostUpdate[]) => Promise<void> | void;
 }) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("الكل");
   const [editing, setEditing] = useState<Product | null>(null);
   const [addingNew, setAddingNew] = useState(false);
+  const [showShippingModal, setShowShippingModal] = useState(false);
 
   const categories = useMemo(
     () => ["الكل", ...Array.from(new Set(products.map((p) => p.category))).sort()],
@@ -152,18 +159,35 @@ export function InventoryView({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setAddingNew(true)}
-          className="press-spring flex min-h-[50px] shrink-0 items-center justify-center gap-2 rounded-full px-6 text-sm font-extrabold shadow-sm cursor-pointer"
-          style={{
-            background: "var(--primary)",
-            color: "var(--on-primary)",
-          }}
-        >
-          <Plus className="h-5 w-5" />
-          <span>صنف جديد</span>
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          {products.length > 0 && onApplyShippingCosts && (
+            <button
+              type="button"
+              onClick={() => setShowShippingModal(true)}
+              className="press-spring flex min-h-[50px] shrink-0 items-center justify-center gap-2 rounded-full border px-4 text-xs font-extrabold sm:text-sm cursor-pointer"
+              style={{
+                background: "var(--primary-container)",
+                color: "var(--on-primary-container)",
+                borderColor: "var(--border-subtle)",
+              }}
+            >
+              <Truck className="h-4 w-4" />
+              <span>توزيع الشحن</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setAddingNew(true)}
+            className="press-spring flex min-h-[50px] shrink-0 items-center justify-center gap-2 rounded-full px-6 text-sm font-extrabold shadow-sm cursor-pointer"
+            style={{
+              background: "var(--primary)",
+              color: "var(--on-primary)",
+            }}
+          >
+            <Plus className="h-5 w-5" />
+            <span>صنف جديد</span>
+          </button>
+        </div>
       </div>
 
       {/* Status Chips */}
@@ -385,6 +409,17 @@ export function InventoryView({
             setEditing(null);
             setAddingNew(false);
           }}
+        />
+      )}
+
+      {showShippingModal && onApplyShippingCosts && (
+        <ShippingDistributionModal
+          products={products}
+          exchangeRate={exchangeRate}
+          egpExchangeRate={egpExchangeRate}
+          baseCurrency={baseCurrency}
+          onClose={() => setShowShippingModal(false)}
+          onApply={onApplyShippingCosts}
         />
       )}
     </div>

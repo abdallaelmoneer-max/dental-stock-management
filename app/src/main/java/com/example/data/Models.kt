@@ -287,8 +287,8 @@ data class Invoice(
     val effectiveInvoiceCurrency: String
         get() = when {
             invoiceCurrency.isNotBlank() -> CurrencyCodes.normalizeAny(invoiceCurrency)
-            paymentStatus == PaymentMethods.CREDIT -> effectiveReferenceCurrency
-            else -> CurrencyCodes.SDG
+            paymentStatus == PaymentMethods.CREDIT -> CurrencyCodes.USD
+            else -> CurrencyCodes.USD
         }
     val isForeignCurrency: Boolean get() = effectiveInvoiceCurrency != CurrencyCodes.SDG
     val subtotalSdg: Double get() = lines.sumOf { it.lineTotalSdg }
@@ -371,6 +371,28 @@ data class Invoice(
             effectiveRemainingForeign(usdRate, egpRate) * displayRate(usdRate, egpRate)
         } else {
             liveRemainingSdg(usdRate)
+        }
+
+    fun lineUnitDisplayAmount(line: InvoiceLine, usdRate: Double, egpRate: Double): Double =
+        when (effectiveInvoiceCurrency) {
+            CurrencyCodes.EGP -> {
+                val r = if (referenceRateSnapshot > 0.0 && effectiveReferenceCurrency == CurrencyCodes.EGP) {
+                    referenceRateSnapshot
+                } else {
+                    if (egpRate > 0.0) egpRate else DEFAULT_EGP_RATE
+                }
+                if (r > 0.0) line.unitSellSdg / r else 0.0
+            }
+            CurrencyCodes.USD -> line.resolvedUnitSellUsd(exchangeRateSnapshot)
+            else -> {
+                if (effectiveReferenceCurrency == CurrencyCodes.EGP && line.unitSellSdg > 0.0) {
+                    line.unitSellSdg
+                } else if (usdRate > 0.0 && line.unitSellUsd > 0.0) {
+                    line.unitSellUsd * usdRate
+                } else {
+                    line.unitSellSdg
+                }
+            }
         }
 
     fun lineDisplayAmount(line: InvoiceLine, usdRate: Double, egpRate: Double): Double =

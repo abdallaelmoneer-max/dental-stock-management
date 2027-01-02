@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -80,6 +81,8 @@ import com.example.data.fmtNum
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.LiveFilterChip
 import com.example.ui.components.LiveIconButton
+import com.example.ui.components.ShippingCostUpdate
+import com.example.ui.components.ShippingDistributionDialog
 import com.example.ui.components.StockStatusPill
 import com.example.ui.components.expressiveCardBorder
 import com.example.ui.components.expressiveCardColor
@@ -112,12 +115,14 @@ fun InventoryScreen(
         expiryDate: String
     ) -> Unit,
     onQuickRestock: (Product, Int) -> Unit,
-    onDeleteProduct: (Product) -> Unit = {}
+    onDeleteProduct: (Product) -> Unit = {},
+    onApplyShippingCosts: (List<ShippingCostUpdate>) -> Unit = {}
 ) {
     var search by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("الكل") }
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var addingNew by remember { mutableStateOf(false) }
+    var showShippingDialog by remember { mutableStateOf(false) }
 
     val categories = remember(products) {
         listOf("الكل") + products.map { it.category }.distinct().sorted()
@@ -199,6 +204,33 @@ fun InventoryScreen(
                         .fillMaxWidth()
                         .testTag("inventory_search_input")
                 )
+            }
+
+            if (isCeo && products.isNotEmpty()) {
+                item(key = "inv_shipping_action") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        FilledTonalButton(
+                            onClick = { showShippingDialog = true },
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier.testTag("inventory_shipping_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LocalShipping,
+                                contentDescription = "توزيع تكلفة الشحن",
+                                modifier = Modifier.padding(end = 6.dp)
+                            )
+                            Text(
+                                text = "توزيع الشحن على الأصناف",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
             }
 
             item(key = "inv_status_chips") {
@@ -326,6 +358,20 @@ fun InventoryScreen(
             onDelete = { prod ->
                 onDeleteProduct(prod)
                 editingProduct = null
+            }
+        )
+    }
+
+    if (isCeo && showShippingDialog) {
+        ShippingDistributionDialog(
+            products = products,
+            exchangeRate = exchangeRate,
+            egpExchangeRate = egpExchangeRate,
+            baseCurrency = baseCurrency,
+            onDismiss = { showShippingDialog = false },
+            onApply = { updates ->
+                onApplyShippingCosts(updates)
+                showShippingDialog = false
             }
         )
     }

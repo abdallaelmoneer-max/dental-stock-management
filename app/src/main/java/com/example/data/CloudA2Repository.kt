@@ -1374,6 +1374,41 @@ class CloudA2Repository(private val context: Context) {
         handleFirestoreError(it, OperationType.WRITE, "companies/$companyId/products/$code")
     }
 
+    suspend fun batchUpdateProductCosts(
+        companyId: String,
+        ceoUid: String,
+        updates: List<com.example.ui.components.ShippingCostUpdate>
+    ): Result<Int> = runCatching {
+        if (updates.isEmpty()) return@runCatching 0
+        val chunks = updates.chunked(400)
+        for (chunk in chunks) {
+            val batch = firestore.batch()
+            for (u in chunk) {
+                val docId = safeId(u.code, "P")
+                val normCostCurrency = CurrencyCodes.normalizeForeign(u.costCurrency)
+                val safeCostUsd = u.costUsd.coerceAtLeast(0.0)
+                val safeCostAmount = u.costAmount.coerceAtLeast(0.0)
+                batch.set(
+                    productCostsCol(companyId).document(docId),
+                    mapOf(
+                        "code" to docId,
+                        "costEgp" to safeCostUsd,
+                        "costUsd" to safeCostUsd,
+                        "costCurrency" to normCostCurrency,
+                        "costAmount" to safeCostAmount,
+                        "ceoUid" to ceoUid,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
+        }
+        updates.size
+    }.onFailure {
+        if (it is CancellationException) throw it
+        handleFirestoreError(it, OperationType.WRITE, "companies/$companyId/product_costs")
+    }
+
     suspend fun deleteProduct(
         companyId: String,
         code: String
@@ -1726,10 +1761,10 @@ class CloudA2Repository(private val context: Context) {
                     )
                 }
 
-                val nextCurrency = if (paymentStatus == PaymentMethods.CREDIT) {
-                    invoice.effectiveReferenceCurrency
-                } else {
+                val nextCurrency = if (invoice.effectiveInvoiceCurrency == CurrencyCodes.SDG && paymentStatus != PaymentMethods.CREDIT) {
                     CurrencyCodes.SDG
+                } else {
+                    CurrencyCodes.USD
                 }
                 val invoiceUpdates = buildMap<String, Any> {
                     put("invoiceNo", newInvoiceNo.take(40))
@@ -1761,11 +1796,7 @@ class CloudA2Repository(private val context: Context) {
         bankakRef: String? = null,
         referenceCurrency: String = CurrencyCodes.USD
     ): Result<Unit> = runCatching {
-        val nextCurrency = if (newStatus == PaymentMethods.CREDIT) {
-            CurrencyCodes.normalizeForeign(referenceCurrency)
-        } else {
-            CurrencyCodes.SDG
-        }
+        val nextCurrency = CurrencyCodes.USD
         val updates = buildMap<String, Any> {
             put("paymentStatus", newStatus.take(40))
             put("invoiceCurrency", nextCurrency)

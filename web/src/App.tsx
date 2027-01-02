@@ -763,6 +763,7 @@ function WorkspaceShell({
               onSaveProduct={ws.saveProduct}
               onQuickRestock={ws.quickRestock}
               onDeleteProduct={ws.deleteProduct}
+              onApplyShippingCosts={ws.applyShippingDistribution}
             />
           ) : (
             <InvoicesView

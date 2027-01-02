@@ -95,15 +95,13 @@ export function NewSaleView({
 
   const isProforma = invoiceType === InvoiceTypes.PROFORMA;
   const activeProformaCurrency: AnyCurrency =
-    proformaCurrency === "SDG" ? "SDG" : baseCurrency;
+    proformaCurrency === "SDG" ? "SDG" : "USD";
   const safeUsdRate = exchangeRate > 0 ? exchangeRate : DEFAULT_USD_RATE;
   const safeEgpRate = egpExchangeRate > 0 ? egpExchangeRate : DEFAULT_EGP_RATE;
   const activeBaseRate = CurrencyCodes.rateFor(baseCurrency, safeUsdRate, safeEgpRate);
   const displayCurrency: AnyCurrency = isProforma
     ? activeProformaCurrency
-    : paymentMethod === PaymentMethods.CREDIT
-      ? baseCurrency
-      : "SDG";
+    : "USD";
   const isForeignDisplay = displayCurrency !== "SDG";
   const displayRate = CurrencyCodes.rateFor(displayCurrency, safeUsdRate, safeEgpRate);
   const categories = useMemo(
@@ -292,13 +290,14 @@ export function NewSaleView({
                       className="text-base font-extrabold"
                       style={{ color: "var(--primary)" }}
                     >
-                      {fmtNum(sellUsd * safeRate)} ج.س
+                      {fmtCurrency(sellUsd, "USD")} • {fmtNum(sellUsd * safeRate)} ج.س
                     </p>
                     <p
                       className="font-latin text-[11px]"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      داخلي: {fmtCurrency((sellUsd * safeRate) / activeBaseRate, baseCurrency)}
+                      داخلي ({CurrencyCodes.symbol(baseCurrency)}):{" "}
+                      {fmtCurrency((sellUsd * safeRate) / activeBaseRate, baseCurrency)}
                     </p>
                   </div>
 
@@ -441,7 +440,7 @@ export function NewSaleView({
             </label>
             {isProforma ? (
               <div className="grid grid-cols-2 gap-2">
-                {(["SDG", baseCurrency] as const).map((code) => {
+                {(["SDG", "USD"] as const).map((code) => {
                   const active = activeProformaCurrency === code;
                   return (
                     <button

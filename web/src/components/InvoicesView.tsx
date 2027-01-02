@@ -457,16 +457,7 @@ export function InvoicesView({
                   )}
                   {selected.isProforma ? (
                     <div className="no-print flex flex-wrap gap-1.5 pt-1 sm:col-span-2">
-                      {(
-                        [
-                          "SDG",
-                          selected.invoiceCurrency === "EGP"
-                            ? "EGP"
-                            : selected.invoiceCurrency === "USD"
-                              ? "USD"
-                              : baseCurrency,
-                        ] as const
-                      ).map((code) => (
+                      {(["SDG", "USD"] as const).map((code) => (
                         <button
                           key={code}
                           type="button"

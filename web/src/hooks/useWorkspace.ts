@@ -3,6 +3,7 @@ import {
   activateLicenseLifetime as repoActivateLicense,
   addCustomer as repoAddCustomer,
   addCustomerPayment as repoAddCustomerPayment,
+  batchUpdateProductCosts as repoBatchUpdateProductCosts,
   convertProformaToFinal as repoConvertProforma,
   createInvoice as repoCreateInvoice,
   deleteCompanyAsFounder as repoDeleteCompanyAsFounder,
@@ -121,7 +122,7 @@ export function useWorkspace({
   const [egpExchangeRate, setEgpExchangeRate] = useState(DEFAULT_EGP_RATE);
   const [baseCurrency, setBaseCurrency] = useState<ForeignCurrency>("USD");
   const [expiryAlertDays, setExpiryAlertDays] = useState<number>(DEFAULT_EXPIRY_ALERT_DAYS);
-  const [proformaCurrency, setProformaCurrency] = useState<AnyCurrency>("SDG");
+  const [proformaCurrency, setProformaCurrency] = useState<AnyCurrency>("USD");
   const [founderUid, setFounderUid] = useState(membership.ceoUid);
   const [logoDataUrl, setLogoDataUrl] = useState("");
   const [primaryColorHex, setPrimaryColorHex] = useState("");
@@ -964,6 +965,28 @@ export function useWorkspace({
     });
   };
 
+  const applyShippingDistribution = async (
+    updates: Array<{
+      code: string;
+      name: string;
+      costUsd: number;
+      costCurrency: ForeignCurrency;
+      costAmount: number;
+    }>
+  ) => {
+    if (updates.length === 0) return;
+    try {
+      const count = await repoBatchUpdateProductCosts({
+        companyId,
+        ceoUid,
+        updates,
+      });
+      onToast(`تم توزيع الشحن وتحديث تكلفة ${count} صنف بنجاح`, "success");
+    } catch (e) {
+      onToast(friendlyCloudErrorAr(e), "error");
+    }
+  };
+
   const deleteProduct = async (product: Product) => {
     try {
       await repoDeleteProduct(companyId, product.code);
@@ -999,10 +1022,8 @@ export function useWorkspace({
     const resolvedInvoiceCurrency: AnyCurrency = isProforma
       ? proformaCurrency === "SDG"
         ? "SDG"
-        : baseCurrency
-      : paymentMethod === PaymentMethods.CREDIT
-        ? baseCurrency
-        : "SDG";
+        : "USD"
+      : "USD";
     const customerPhone =
       customerRecords.find((c) => c.name === selectedCustomer)?.phone ?? "";
 
@@ -1110,7 +1131,7 @@ export function useWorkspace({
         companyId,
         invoice.docId,
         newStatus,
-        invoice.referenceCurrency
+        "USD"
       );
       onToast(
         `تم تحديث حالة الدفع للفاتورة ${invoice.invoiceNo} إلى ${newStatus}`,
@@ -1350,6 +1371,7 @@ export function useWorkspace({
     deleteCustomerPayment,
     saveProduct,
     quickRestock,
+    applyShippingDistribution,
     deleteProduct,
     saveCurrentInvoice,
     convertProformaToFinal,

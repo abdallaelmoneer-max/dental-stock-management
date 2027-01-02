@@ -377,10 +377,10 @@ fun NewSaleScreen(
                                             modifier = Modifier.testTag("proforma_currency_SDG")
                                         )
                                         LiveFilterChip(
-                                            selected = effectiveProformaCurrency == normBase,
-                                            onClick = { onProformaCurrencyChange(normBase) },
-                                            label = { Text(CurrencyCodes.shortLabelAr(normBase), fontWeight = FontWeight.Bold) },
-                                            modifier = Modifier.testTag("proforma_currency_$normBase")
+                                            selected = effectiveProformaCurrency == CurrencyCodes.USD,
+                                            onClick = { onProformaCurrencyChange(CurrencyCodes.USD) },
+                                            label = { Text(CurrencyCodes.shortLabelAr(CurrencyCodes.USD), fontWeight = FontWeight.Bold) },
+                                            modifier = Modifier.testTag("proforma_currency_USD")
                                         )
                                     } else {
                                         PaymentMethods.all.forEach { method ->
@@ -596,7 +596,7 @@ fun NewSaleScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "${fmtNum(prod.effectiveSellSdg(safeRate))} ج.س",
+                                            text = "${fmtCurrency(prod.effectiveSellUsd(safeRate), CurrencyCodes.USD)} • ${fmtNum(prod.effectiveSellSdg(safeRate))} ج.س",
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = MaterialTheme.colorScheme.primary

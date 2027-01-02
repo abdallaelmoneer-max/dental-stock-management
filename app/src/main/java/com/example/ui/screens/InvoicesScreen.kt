@@ -327,7 +327,7 @@ fun InvoicesScreen(
                     val effEgpRate = if (egpRate > 0.0) egpRate else DEFAULT_EGP_RATE
                     val normBase = CurrencyCodes.normalizeForeign(baseCurrency)
                     val currLabel = CurrencyCodes.symbol(invCurr)
-                    val proformaForeignOption = if (invCurr != CurrencyCodes.SDG) invCurr else normBase
+                    val proformaForeignOption = CurrencyCodes.USD
 
                     // Expressive Branded Receipt Card (Unified brand color; foreign currency strictly on Credit or chosen Proforma)
                     Surface(
@@ -577,9 +577,10 @@ fun InvoicesScreen(
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 inv.lines.forEachIndexed { idx, line ->
-                                    val unitAmt = inv.lineDisplayAmount(line, effUsdRate, effEgpRate)
+                                    val unitAmt = inv.lineUnitDisplayAmount(line, effUsdRate, effEgpRate)
+                                    val lineTotAmt = inv.lineDisplayAmount(line, effUsdRate, effEgpRate)
                                     val unitLabel = fmtCurrency(unitAmt, invCurr)
-                                    val lineTotLabel = fmtCurrency(unitAmt * line.qty, invCurr)
+                                    val lineTotLabel = fmtCurrency(lineTotAmt, invCurr)
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()

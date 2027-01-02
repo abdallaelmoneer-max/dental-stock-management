@@ -755,7 +755,8 @@ fun A2DentalCloudRootApp(
                                             viewModel.saveProduct(code, name, cat, qty, reorder, costUsd, sellUsd, costCurr, costAmt, sellSdgOvr, expiry)
                                         },
                                         onQuickRestock = viewModel::quickRestock,
-                                        onDeleteProduct = viewModel::deleteProduct
+                                        onDeleteProduct = viewModel::deleteProduct,
+                                        onApplyShippingCosts = viewModel::applyShippingDistribution
                                     )
 
                                     AppTab.INVOICES -> InvoicesScreen(

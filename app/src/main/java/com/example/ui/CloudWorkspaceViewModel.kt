@@ -66,7 +66,7 @@ data class CloudWorkspaceState(
     val egpExchangeRate: Double = DEFAULT_EGP_RATE,
     val baseCurrency: String = CurrencyCodes.USD,
     val expiryAlertDays: Int = DEFAULT_EXPIRY_ALERT_DAYS,
-    val proformaCurrency: String = CurrencyCodes.SDG,
+    val proformaCurrency: String = CurrencyCodes.USD,
     val products: List<Product> = emptyList(),
     val customers: List<String> = emptyList(),
     val customerRecords: List<CustomerRecord> = emptyList(),
@@ -132,7 +132,7 @@ data class CloudWorkspaceState(
     val cartNetProfitSdg: Double get() = cartNetTotalSdg - cartTotalCostSdg
     val isProformaDraft: Boolean get() = selectedInvoiceType == InvoiceTypes.PROFORMA
     val effectiveProformaCurrency: String
-        get() = if (proformaCurrency == CurrencyCodes.SDG) CurrencyCodes.SDG else CurrencyCodes.normalizeForeign(baseCurrency)
+        get() = if (proformaCurrency == CurrencyCodes.SDG) CurrencyCodes.SDG else CurrencyCodes.USD
 
     fun customerPhoneFor(name: String): String =
         customerRecords.firstOrNull { it.name.equals(name, ignoreCase = true) }?.phone.orEmpty()
@@ -215,7 +215,7 @@ class CloudWorkspaceViewModel(
                         val syncedProforma = if (it.proformaCurrency == CurrencyCodes.SDG) {
                             CurrencyCodes.SDG
                         } else {
-                            safeBase
+                            CurrencyCodes.USD
                         }
                         it.copy(
                             companyName = company.name.ifBlank { it.companyName },
@@ -715,7 +715,7 @@ class CloudWorkspaceViewModel(
             cloudRepo.updateBaseCurrency(companyId, norm)
                 .onSuccess {
                     _uiState.update { state ->
-                        val nextProforma = if (state.proformaCurrency == CurrencyCodes.SDG) CurrencyCodes.SDG else norm
+                        val nextProforma = if (state.proformaCurrency == CurrencyCodes.SDG) CurrencyCodes.SDG else CurrencyCodes.USD
                         state.copy(baseCurrency = norm, proformaCurrency = nextProforma)
                     }
                     _messages.tryEmit("تم اعتماد ${CurrencyCodes.labelAr(norm)} كعملة مرجعية نشطة")
@@ -937,6 +937,17 @@ class CloudWorkspaceViewModel(
         }
     }
 
+    fun applyShippingDistribution(updates: List<com.example.ui.components.ShippingCostUpdate>) {
+        if (updates.isEmpty()) return
+        viewModelScope.launch {
+            cloudRepo.batchUpdateProductCosts(companyId, ceoUid, updates)
+                .onSuccess { count ->
+                    _messages.tryEmit("تم توزيع الشحن وتحديث تكلفة $count صنف بنجاح")
+                }
+                .onFailure { _messages.tryEmit(friendlyCloudErrorAr(it)) }
+        }
+    }
+
     fun saveCurrentInvoice() {
         val state = _uiState.value
         if (state.isSaving) return
@@ -957,8 +968,7 @@ class CloudWorkspaceViewModel(
         val resolvedPaymentStatus = if (isProforma) PaymentMethods.CASH else state.paymentMethod
         val resolvedInvoiceCurrency = when {
             isProforma -> state.effectiveProformaCurrency
-            state.paymentMethod == PaymentMethods.CREDIT -> resolvedRefCurrency
-            else -> CurrencyCodes.SDG
+            else -> CurrencyCodes.USD
         }
         val paidSdg = if (!isProforma && state.paymentMethod == PaymentMethods.CREDIT) {
             state.initialPaidText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
@@ -1044,7 +1054,7 @@ class CloudWorkspaceViewModel(
                 companyId = companyId,
                 invoiceDocId = invoice.docId,
                 newStatus = newStatus,
-                referenceCurrency = invoice.effectiveReferenceCurrency
+                referenceCurrency = CurrencyCodes.USD
             )
                 .onSuccess { _messages.tryEmit("تم تحديث حالة الدفع للفاتورة $invoiceNo إلى $newStatus") }
                 .onFailure { _messages.tryEmit(friendlyCloudErrorAr(it)) }

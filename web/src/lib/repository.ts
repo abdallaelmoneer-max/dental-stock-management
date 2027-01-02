@@ -1233,6 +1233,41 @@ export async function saveProduct(params: {
   await batch.commit();
 }
 
+export async function batchUpdateProductCosts(params: {
+  companyId: string;
+  ceoUid: string;
+  updates: Array<{
+    code: string;
+    costUsd: number;
+    costCurrency: ForeignCurrency;
+    costAmount: number;
+  }>;
+}): Promise<number> {
+  if (params.updates.length === 0) return 0;
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < params.updates.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(requireDb());
+    const chunk = params.updates.slice(i, i + CHUNK_SIZE);
+    for (const u of chunk) {
+      const docId = await safeId(u.code, "P");
+      const costUsd = Math.max(0, u.costUsd);
+      const costCurrency = CurrencyCodes.normalizeForeign(u.costCurrency);
+      const costAmount = Math.max(0, u.costAmount);
+      batch.set(doc(productCostsCol(params.companyId), docId), {
+        code: docId,
+        costUsd,
+        costEgp: costUsd,
+        costCurrency,
+        costAmount,
+        ceoUid: params.ceoUid,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  }
+  return params.updates.length;
+}
+
 export async function deleteProduct(companyId: string, code: string) {
   const docId = await safeId(code, "P");
   const batch = writeBatch(requireDb());
@@ -1577,9 +1612,10 @@ export async function convertProformaToFinal(params: {
 
     const trimmedRef = (params.bankakRef || "").trim().slice(0, 80);
     const nextCurrency: AnyCurrency =
-      params.paymentStatus === PaymentMethods.CREDIT
-        ? CurrencyCodes.normalizeForeign(params.invoice.referenceCurrency)
-        : CurrencyCodes.SDG;
+      params.invoice.invoiceCurrency === CurrencyCodes.SDG &&
+      params.paymentStatus !== PaymentMethods.CREDIT
+        ? CurrencyCodes.SDG
+        : CurrencyCodes.USD;
     tx.update(doc(invoicesCol(params.companyId), docId), {
       invoiceNo: params.newInvoiceNo.slice(0, 40),
       date: todayString(),
@@ -1598,12 +1634,9 @@ export async function updateInvoicePaymentStatus(
   companyId: string,
   invoiceDocId: string,
   newStatus: string,
-  referenceCurrency: ForeignCurrency = "USD"
+  _referenceCurrency: ForeignCurrency = "USD"
 ) {
-  const nextCurrency: AnyCurrency =
-    newStatus === PaymentMethods.CREDIT
-      ? CurrencyCodes.normalizeForeign(referenceCurrency)
-      : CurrencyCodes.SDG;
+  const nextCurrency: AnyCurrency = CurrencyCodes.USD;
   await updateDoc(doc(invoicesCol(companyId), invoiceDocId), {
     paymentStatus: newStatus.slice(0, 40),
     invoiceCurrency: nextCurrency,

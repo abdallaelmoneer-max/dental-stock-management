@@ -796,8 +796,8 @@ object InvoicePrintHelper {
         }
 
         val rowsHtml = inv.lines.mapIndexed { idx, l ->
-            val uAmt = inv.lineDisplayAmount(l, effectiveUsdRate, effectiveEgpRate)
-            val tAmt = uAmt * l.qty
+            val uAmt = inv.lineUnitDisplayAmount(l, effectiveUsdRate, effectiveEgpRate)
+            val tAmt = inv.lineDisplayAmount(l, effectiveUsdRate, effectiveEgpRate)
             val uText = fmtCurrency(uAmt, currency)
             val tText = fmtCurrency(tAmt, currency)
             """
@@ -1351,9 +1351,10 @@ object InvoicePrintHelper {
             val cellPaint = makeTextPaint(8.8f, inkColor)
             val cellBoldPaint = makeTextPaint(8.8f, inkColor, bold = true)
             inv.lines.forEachIndexed { idx, line ->
-                val uAmt = inv.lineDisplayAmount(line, effectiveUsdRate, effectiveEgpRate)
+                val uAmt = inv.lineUnitDisplayAmount(line, effectiveUsdRate, effectiveEgpRate)
+                val tAmt = inv.lineDisplayAmount(line, effectiveUsdRate, effectiveEgpRate)
                 val unitText = fmtCurrency(uAmt, currency)
-                val totText = fmtCurrency(uAmt * line.qty, currency)
+                val totText = fmtCurrency(tAmt, currency)
                 val idxL = buildLayout("${idx + 1}", cellPaint, colWIndex - 4f, Layout.Alignment.ALIGN_CENTER, rtl = false)
                 val codeL = buildLayout(line.code, cellPaint, colWCode - 6f, Layout.Alignment.ALIGN_CENTER, rtl = false)
                 val nameL = buildLayout(line.name, cellBoldPaint, colWName - 10f, Layout.Alignment.ALIGN_NORMAL)
